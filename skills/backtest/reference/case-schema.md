@@ -1,0 +1,59 @@
+# Files and fields
+
+## records.jsonl: one record per line
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Unique, stable: `jira:ARM-7`, `jira:ARM-7:c1`, `confluence:<page>:v3`, `slack:<channel>:<ts>`, `gh:<sha>` |
+| `source` | yes | `jira`, `confluence`, `slack`, `github` or `other` |
+| `kind` | yes | `ticket`, `comment`, `page`, `message`, `reply` or `commit` |
+| `title` | yes | Ticket summary, page title, or channel and time for a message |
+| `text` | yes | The body as written at that time |
+| `earliest`, `latest` | yes | ISO times with an offset. The earliest and latest moment the record could have appeared. Equal when the minute is known; 00:00:00 to 23:59:59 when only the day is |
+| `time_basis` | yes | Where the time came from: "Slack message timestamp", "date written on the ticket", "page version date". Start it with `unknown` if there is none |
+| `parent` | for comments and replies | The `id` of the ticket or message it belongs to |
+| `ref` | no | The key people use: `ARM-7`, a page title, a commit sha |
+| `author` | no | |
+| `version`, `space` | no | For pages |
+
+A page has one record per version. The cutoff keeps the newest version available at the decision time and marks older ones `superseded`.
+
+## recordings.jsonl: written by `backtest index`
+
+`id`, `path`, `sidecar`, `start`, `end` (from the MCAP statistics record), `commit` (from the sidecar), `size`.
+
+## cases/<ID>/case.json
+
+```json
+{
+ "case": "ARM-7",
+ "mode": "live",
+ "question_source": "Slack #stacker and Jira ARM-7, from the operator",
+ "reported_time": {"value": "2027-03-09", "precision": "day", "basis": "the ticket's date"},
+ "decision_time": {"value": "2027-03-09T15:30:00-07:00", "precision": "minute", "basis": "asked after the 13:00 recording"},
+ "recordings": ["stack_1300", "stack_1510"],
+ "answer": {"inconclusive_ok": false},
+ "run": {"surface": "", "allowed_sources": [], "first_look": null, "retry_limit": 1, "budget_credits": null}
+}
+```
+
+- `mode`: `live` for a case built and asked fresh; `archived-regrade` for a reply saved earlier and graded again. The report labels archived cases.
+- `status` and `status_reason`, optional: `blocked` (no reply) or `unscorable` (the evidence couldn't be rebuilt).
+
+## cases/<ID>/key.md
+
+Sections, each `## Name`: Cause; Evidence available at the decision time; Fix or next step; Limits; Acceptable conclusions; Expected sources (one bullet per ticket key or page title); Answer phrases (one regular expression per bullet, in backticks).
+
+The package step refuses a payload that contains an answer phrase (unless a person kept that record) or a line of the Cause, Evidence, Fix, Limits or Acceptable sections word for word.
+
+## Written by the steps
+
+| File | Step | Contents |
+| --- | --- | --- |
+| `admissions.json` | cutoff | Every record's status (`admitted`, `held`, `excluded`, `superseded`) and reason; recordings (`admitted`, `trim`, `excluded`, `missing`); the code revision |
+| `leaks.json` | leaks | Flags, each with a person's `decision` and `note` |
+| `ask/`, `payload_map.json` | package | The payload, and which records went into each file |
+| `manifest.json` | approve | sha256 of every file, who approved, when |
+| `bundle/` | bundle | `sdk-upload/`, `documents.zip`, `code.txt`, `check.json` |
+| `grades/<grader>.json` | grade | Scores, reasons, outcome, `supports_claim` |
+| `rulings.json` | the engineer | Outcome and scores where graders disagree |

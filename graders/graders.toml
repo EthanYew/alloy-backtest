@@ -1,0 +1,11 @@
+# Each grader is a command that reads the grading JSON on stdin and prints its verdict as JSON.
+# Pick graders from different model providers, so one provider's blind spots show as disagreements.
+# Whichever provider runs a grader sees the answer key.
+
+[graders.claude]
+command = ["python3", "llm_grader.py", "claude"]
+model = "Claude, via Claude Code (claude -p)"
+
+[graders.codex]
+command = ["python3", "llm_grader.py", "codex"]
+model = "OpenAI, via Codex CLI (codex exec)"

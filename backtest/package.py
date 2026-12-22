@@ -1,0 +1,117 @@
+"""Build the ask payload from an allowlist, record hashes, and verify them before asking.
+
+ask/ holds only: question.md, index.md, evidence/*.md (admitted records), code.txt, recordings.txt.
+It is built from the admission decisions and never copies the key, the grades or the leak notes.
+After it is built, the payload is scanned for key material and the build fails on any hit.
+"""
+import collections
+import datetime as dt
+import json
+import re
+import shutil
+
+from . import leaks
+from .common import read_json, section, sha256, slug, write_json
+
+HASHED = ["case.json", "question.md", "key.md", "admissions.json", "leaks.json", "payload_map.json"]
+FORBIDDEN = re.compile(r"(?i)answer key|key\.md|leaks\.json|grades?/")
+
+
+def render(records, adm, drop):
+    """One markdown file per ticket (with its admitted comments), page, or Slack thread."""
+    ok = {r["id"] for r in records if adm["records"].get(r["id"], {}).get("status") == "admitted" and r["id"] not in drop}
+    kids = collections.defaultdict(list)
+    for r in records:
+        if r.get("parent") and r["id"] in ok:
+            kids[r["parent"]].append(r)
+    files = {}
+    for r in records:
+        if r["id"] not in ok or r.get("parent"):
+            continue
+        when = r["earliest"][:10] if r["latest"][:10] == r["earliest"][:10] else f"this version existed by {r['latest'][:10]}"
+        head = f"# {r.get('ref') or r['title']}: {r['title']}" if r["kind"] == "ticket" else f"# {r['title']}"
+        lines = [head, "", f"Source: {r['source']} {r['kind']}. Dated {when}." + (f" Author: {r['author']}." if r.get("author") else ""), "", r["text"].strip()]
+        if kids[r["id"]]:
+            lines += ["", "## Replies" if r["source"] == "slack" else "## Comments", ""]
+            for k in sorted(kids[r["id"]], key=lambda k: k["earliest"]):
+                lines.append(f"- {k.get('author', '?')}, {k['earliest'][:10]}: {k['text'].strip()}")
+        name = f"{r['source']}-{slug(r.get('ref') or r['title'])}.md"
+        files[name] = (r, "\n".join(lines) + "\n", [r["id"]] + [k["id"] for k in kids[r["id"]]])
+    return files
+
+
+def build(case_dir, records):
+    if leaks.undecided(case_dir):
+        raise SystemExit(f"{len(leaks.undecided(case_dir))} leak flags still need a decision in {case_dir / 'leaks.json'}")
+    adm = read_json(case_dir / "admissions.json")
+    ask = case_dir / "ask"
+    if ask.exists():
+        shutil.rmtree(ask)
+    (ask / "evidence").mkdir(parents=True)
+    shutil.copy(case_dir / "question.md", ask / "question.md")
+    files = render(records, adm, leaks.excluded(case_dir))
+    for name, (_, body, _ids) in files.items():
+        (ask / "evidence" / name).write_text(body)
+    write_json(case_dir / "payload_map.json", {name: ids for name, (_, _b, ids) in files.items()})
+    idx = ["# Evidence available at the decision time", "", "| File | Source | Dated |", "| --- | --- | --- |"]
+    for name, (r, _b, _ids) in sorted(files.items(), key=lambda kv: kv[1][0]["earliest"]):
+        dated = r["earliest"][:10] if r["latest"][:10] == r["earliest"][:10] else f"by {r['latest'][:10]}"
+        idx.append(f"| evidence/{name} | {r['source']} {r['kind']} | {dated} |")
+    (ask / "index.md").write_text("\n".join(idx) + "\n")
+    code = adm["code"]
+    (ask / "code.txt").write_text("\n".join(f"{k}: {v}" for k, v in code.items() if k != "all") + "\n")
+    (ask / "recordings.txt").write_text("\n".join(f"{rid}: {d['status']}" for rid, d in adm["recordings"].items()) + "\n")
+    hits = scan_payload(case_dir)
+    if hits:
+        shutil.rmtree(ask)
+        raise SystemExit("payload refused, key material found:\n" + "\n".join(hits))
+    return len(files)
+
+
+def scan_payload(case_dir):
+    """Key phrases not cleared by a 'keep' decision, verbatim key lines, and words only the authoring side uses."""
+    key = (case_dir / "key.md").read_text()
+    kept = {f["record"] for f in read_json(case_dir / "leaks.json", {"flags": []})["flags"] if f.get("decision") == "keep"}
+    sources = read_json(case_dir / "payload_map.json", {})
+    # Expected sources name pages that are meant to be in the snapshot, so they are not key material.
+    body = "\n".join(section(key, s) for s in ("Cause", "Evidence available at the decision time", "Fix or next step", "Limits", "Acceptable conclusions"))
+    lines = [l.strip(" |-*") for l in body.splitlines() if len(l.strip(" |-*")) >= 40]
+    hits = []
+    for f in sorted((case_dir / "ask").rglob("*")):
+        if not f.is_file() or f.name == "question.md":
+            continue
+        body = f.read_text()
+        cleared = bool(kept & set(sources.get(f.name, [])))
+        for p in leaks.phrases(key):
+            m = re.search(p, body, re.I)
+            if m and not cleared:
+                hits.append(f"{f.name}: answer phrase /{p}/ ('{m.group(0)}')")
+        hits += [f"{f.name}: a line of the key appears verbatim" for l in lines if l in body]
+        m = FORBIDDEN.search(body)
+        if m:
+            hits.append(f"{f.name}: '{m.group(0)}' belongs to the authoring side")
+    return hits
+
+
+def manifest(case_dir):
+    files = [case_dir / n for n in HASHED if (case_dir / n).exists()] + sorted(p for p in (case_dir / "ask").rglob("*") if p.is_file())
+    return {str(p.relative_to(case_dir)): sha256(p) for p in files}
+
+
+def approve(case_dir, by):
+    m = manifest(case_dir)
+    body = json.dumps(m, sort_keys=True).encode()
+    import hashlib
+    write_json(case_dir / "manifest.json", dict(files=m, manifest_sha256=hashlib.sha256(body).hexdigest(), approved_by=by,
+                                                  approved_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")))
+    return hashlib.sha256(body).hexdigest()
+
+
+def verify(case_dir):
+    saved = read_json(case_dir / "manifest.json")
+    if not saved:
+        return ["not approved: no manifest.json"]
+    now = manifest(case_dir)
+    bad = [f"changed since approval: {n}" for n in saved["files"] if now.get(n) != saved["files"][n]]
+    bad += [f"added since approval: {n}" for n in now if n not in saved["files"]]
+    return bad

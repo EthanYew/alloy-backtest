@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+demo-run/
+# A team's own runs hold their history and keys: keep them out of this repo.
+cases/
+records.jsonl
+recordings.jsonl

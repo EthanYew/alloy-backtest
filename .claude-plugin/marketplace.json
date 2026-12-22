@@ -1,0 +1,11 @@
+{
+  "name": "alloy-backtest",
+  "owner": {"name": "alloy-backtest maintainers"},
+  "plugins": [
+    {
+      "name": "alloy-backtest",
+      "source": "./",
+      "description": "Build frozen, customer-controlled tests of a robotics debugging agent from a team's own closed incidents."
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+[graders.stub-a]
+command = ["python3", "stub_grader.py"]
+[graders.stub-b]
+command = ["python3", "stub_grader.py"]

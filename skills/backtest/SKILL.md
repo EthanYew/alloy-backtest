@@ -1,0 +1,95 @@
+---
+name: backtest
+description: Build a frozen, customer-controlled test of Alloy (or another robotics debugging agent) from a team's own closed incidents. Use when a team wants to find which past incidents can become test cases, check whether its history is ready, package a case as it stood before the fix, prepare the upload for Alloy, or grade saved replies against an answer key the team approved.
+---
+
+# Backtest
+
+Turn a team's closed incidents into cases Alloy can be asked about as if the fix hadn't happened yet, then grade the replies against keys the team wrote. The team controls every step and every key. Nothing here uploads to Alloy or calls it.
+
+The scripts are in the `backtest/` package at the root of this plugin, two folders above this file. Run them as `python3 -m backtest <step>` from that root (Python 3.11+, standard library only). Each step reads and writes plain files, so a person can open and check any of them.
+
+## Three contexts that never mix
+
+| Context | Who | Sees | Never sees |
+| --- | --- | --- | --- |
+| Authoring | You and the team's engineer | All history, the fix, the key | n/a |
+| Asking | A fresh session, or a person pasting into Alloy | Only `ask/` (question and approved evidence) and the bundle | The key, the grades, leak notes, this conversation |
+| Grading | The graders the team chose | Reply, key, rubric, approved evidence | n/a |
+
+You are the authoring context. Never paste a key, a cause or a fix into Alloy, and never ask Alloy from this conversation. Graders see the keys, so the team chooses which providers run them (`graders/graders.toml`).
+
+## Stops for a person
+
+Stop and wait for the team at each **STOP**. Don't fill in their decisions yourself, even as a draft, unless they ask you to; then label every drafted decision "drafted by the agent; confirm before use".
+
+## Steps
+
+### 1. Scope (STOP)
+Agree, in writing, in `scope.md`:
+- the projects, spaces, channels and repos to read, and the date range
+- who will see what: the team's agent sees the history; graders see the keys; Alloy sees only approved `ask/` payloads
+- the team's timezone offset, such as `+02:00`
+
+See `reference/trust-and-privacy.md`.
+
+### 2. Collect
+Read each tool through the MCP servers or CLIs the team already has. Write one JSON object per line to `records.jsonl`, following `reference/case-schema.md`. `reference/collecting.md` lists what to fetch from Jira, Confluence, Slack and GitHub, and which time to trust for each.
+
+Rules that matter most:
+- Every time has an offset. A record known only to the day gets `earliest` at 00:00:00 and `latest` at 23:59:59. Never invent a minute.
+- Collect every version of a page, one record per version.
+- Comments and replies get `parent`.
+
+Index recordings: `python3 -m backtest index RECORDINGS_DIR --offset=+02:00 --out recordings.jsonl`. It expects `NAME/NAME.mcap` with a `*metadata*.json` sidecar, and reads the code revision from the sidecar's `commit`.
+
+Check: `python3 -m backtest check records.jsonl --recordings recordings.jsonl`. Fix every PROBLEM. Show the team the NOTE lines: they say what wasn't collected.
+
+### 3. Readiness and candidates (STOP)
+`python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/`
+
+Show the team `readiness/candidates.md` and the verdict. Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. If fewer than five are eligible, the readiness report is the result: tell the team what to start capturing, and stop.
+
+The team picks about five cases, swaps any out, and adds incidents nobody wrote up. Prefer incidents that were hard to solve, and include one where "can't tell yet" was the honest answer at the time.
+
+### 4. Each case: record and key (STOP)
+Interview the engineer who worked the incident (`reference/interview.md`). Write `cases/<ID>/`:
+- `case.json`: reported time, decision time (with precision and basis), recordings, whether "inconclusive" is right
+- `question.md`: the question as first asked, in the asker's words. No later knowledge.
+- `key.md`: Cause, Evidence available at the decision time, Fix or next step, Limits, Acceptable conclusions, Expected sources, Answer phrases (regular expressions in backticks)
+
+The engineer approves the key. The key never leaves the authoring and grading contexts.
+
+### 5. Cut off at the decision time
+`python3 -m backtest cutoff cases/<ID> --records records.jsonl --recordings recordings.jsonl [--code-map code_map.json]`
+
+Show the engineer the counts and every **held** record: same-day records whose order is unknown are held back, not guessed. Ask whether any held record was in fact known before the decision; if so, correct its time in `records.jsonl` with the basis, and rerun.
+
+Recordings that run past the decision time are marked `trim`. The code revision comes from recording metadata; a `--code-map` substitution is stated in `admissions.json`.
+
+### 6. Review leak flags (STOP)
+`python3 -m backtest leaks cases/<ID> --records records.jsonl`
+
+Every flag in `leaks.json` needs a person's `decision`: `keep` (valid knowledge at the time, such as an older ticket on the same fault) or `exclude` (it gives the answer away). Add a `note` with the reason. The scan is an aid; it never decides.
+
+### 7. Package and approve (STOP)
+`python3 -m backtest package cases/<ID> --records records.jsonl`
+builds `ask/` from the allowlist and refuses it if key material is found.
+
+The engineer reads `ask/` and approves it: `python3 -m backtest approve cases/<ID> --by "<their name>"`. Then `python3 -m backtest verify cases/<ID>` must pass. Any later edit fails verification until it is approved again.
+
+### 8. Bundle for Alloy
+`python3 -m backtest bundle cases/<ID> --recordings recordings.jsonl`
+
+`bundle/sdk-upload/` holds recordings and their metadata sidecars, checked against the storage SDK's rules. `bundle/documents.zip` holds the approved question and evidence for a chat attachment (at most 250 MB, kept 7 days). `bundle/code.txt` names the revision to pin. Trim any `trim` recording before adding it.
+
+### 9. Ask, in the asking context
+Hand the bundle to the person who will ask, or to a fresh session that sees only the bundle. They ask once, save Alloy's whole reply to `cases/<ID>/reply.md`, and note the time, the surface and the credits used in `cases/<ID>/receipt.md`. Asking is outside this prototype.
+
+### 10. Grade and report (STOP)
+`python3 -m backtest grade cases/<ID> --graders graders/graders.toml --rubric skills/backtest/reference/rubric.md`
+`python3 -m backtest report cases --records records.jsonl`
+
+Open `cases/report.html` with the engineer. Graders' scores sit beside each other; where they disagree, the engineer rules in `cases/<ID>/rulings.json` (`{"by": "...", "outcome": "useful" | "wrong" | "rightly_inconclusive", "scores": {...}}`). The headline appears only once an engineer has ruled. Blocked and unscorable cases are states, not zeros (`case.json` `status`).
+
+`cases/fde-brief.md` is a one-page summary for an Alloy FDE, if the team chooses to share it.

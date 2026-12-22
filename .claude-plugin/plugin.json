@@ -1,0 +1,13 @@
+{
+  "name": "alloy-backtest",
+  "version": "0.1.0",
+  "description": "Build frozen, customer-controlled tests of a robotics debugging agent from a team's own closed incidents: discovery, readiness, cutoff, leak review, an upload-ready bundle, and grading by graders the team chooses.",
+  "keywords": [
+    "robotics",
+    "evaluation",
+    "incidents",
+    "alloy",
+    "backtest"
+  ],
+  "license": "MIT"
+}
