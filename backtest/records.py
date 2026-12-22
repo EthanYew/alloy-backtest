@@ -52,6 +52,9 @@ def gaps(records, recordings):
     span = sum(1 for r in records if (t(r["latest"]) - t(r["earliest"])).total_seconds() > 60)
     if span:
         notes.append(f"{span} records known only to a day or a range, not a minute")
+    partial = [g for r in records for g in r.get("gaps") or []]
+    if partial:
+        notes.append(f"{len(partial)} collection gaps inside records, for example: {partial[0]}")
     notes.append(f"{len(recordings)} recordings, {sum(1 for x in recordings if x.get('commit'))} with a code revision in their metadata")
     return notes
 

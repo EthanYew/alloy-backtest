@@ -24,8 +24,8 @@ Two more states are set by the run, not by a grader: **blocked** (no reply, for 
 ## Citations, as four questions
 
 1. Does each source the reply names exist? (script)
-2. Was it in the snapshot at the decision time? (script)
-3. Does it support the claim it is cited for? (graders: yes, partly, no, or none cited)
+2. Was it in the final package Alloy was given, after leak review? (script). Whether Alloy could actually read it is unverified until the case's receipt.json records the handoff.
+3. Does it support the claim it is cited for? (graders, against the approved evidence text: yes, partly, no, unverified, or none cited. Graders get no recordings, so a claim resting on one is unverified.)
 4. Did the reply find the team's older knowledge, the sources the key expects? (script)
 
 ## How graders apply it

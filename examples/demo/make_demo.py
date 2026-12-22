@@ -74,6 +74,7 @@ RECORDS = [
 
 CASE = {
     "case": "ARM-7", "mode": "live",
+    "synthetic": True,  # a made-up team: the reply and grades are fixtures, and every page says so
     "question_source": "Slack #stacker and Jira ARM-7, from the operator",
     "reported_time": {"value": "2027-03-09", "precision": "day", "basis": "the ticket's date; the minute isn't recorded"},
     "decision_time": {"value": f"2027-03-09T15:30:00{TZ}", "precision": "minute", "basis": "the engineer asked after the 13:00 recording"},

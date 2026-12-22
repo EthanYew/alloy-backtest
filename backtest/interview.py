@@ -98,10 +98,10 @@ def draft(row, records, recordings, out, prof=None):
     group = [by_id[i] for i in row["records"] if i in by_id]
     fixes = [by_id[i] for i in row.get("fix_links", []) if i in by_id]
     root = group[0]
-    later = sorted(group[1:] + fixes, key=lambda r: r["earliest"])
+    later = sorted(group[1:] + fixes, key=lambda r: t(r["earliest"]))
     recs = {x["id"]: x for x in recordings}
     rows = [recs[i] for i in row["recordings"] if i in recs]
-    after = sorted((x for x in rows if x.get("end") and t(x["start"]) >= t(root["earliest"])), key=lambda x: x["start"])
+    after = sorted((x for x in rows if x.get("end") and t(x["start"]) >= t(root["earliest"])), key=lambda x: t(x["start"]))
     suggest = after[0]["end"] if after else None
     day_only = root["earliest"][11:19] == "00:00:00" and root["latest"][11:19] == "23:59:59"
 

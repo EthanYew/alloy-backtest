@@ -1,4 +1,9 @@
+# Fixed test graders: they call no model and always return the same scores. Reports label them as fixed.
 [graders.stub-a]
 command = ["python3", "stub_grader.py"]
+fixed = true
+model = "fixed test grader (no model)"
 [graders.stub-b]
 command = ["python3", "stub_grader.py"]
+fixed = true
+model = "fixed test grader (no model)"

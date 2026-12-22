@@ -43,6 +43,8 @@ A page has one record per version. The cutoff keeps the newest version available
 
 - `mode`: `live` for a case built and asked fresh; `archived-regrade` for a reply saved earlier and graded again. The report labels archived cases.
 - `status` and `status_reason`, optional: `blocked` (no reply) or `unscorable` (the evidence couldn't be rebuilt).
+- `waivers`, optional: `{"<recording id>": "<why the case holds without it>"}`. A named recording that can't be delivered blocks the bundle unless waived here.
+- `synthetic`, optional: `true` for a made-up example. Every page then says it is a demonstration.
 
 ## cases/<ID>/key.md
 
@@ -59,8 +61,11 @@ The package step refuses a payload that contains an answer phrase (unless a pers
 | `leaks.json` | leaks | Flags, each with a `draft` and a person's `decision` and `note` |
 | `ask/`, `payload_map.json` | package | The payload, and which records went into each file |
 | `review.md` | package | One page to read before approving: what goes in, what was left out and why. Beside `ask/`, never in it |
-| `manifest.json` | approve | sha256 of every file, who approved, when |
-| `bundle/` | bundle | `sdk-upload/`, `documents.zip`, `code.txt`, `check.json` |
-| `grades/<grader>.json` | grade | Scores, reasons, outcome, `supports_claim` |
-| `rulings.draft.json` | report | Agreed criteria filled in, disputed ones empty with each grader's score |
-| `rulings.json` | the engineer, via `rule` | Outcome and scores, confirmed by name |
+| `bundle/` | bundle | `sdk-upload/`, `documents.zip`, `code.txt`, `inputs.json` (source files and their hashes), `check.json` (`ready_for_approval`, what is missing) |
+| `receipt.template.json` | bundle | The fields to fill in after asking |
+| `manifest.json` | approve | sha256 of the case files, the payload, the bundle, and the source recordings and sidecars; who approved, when |
+| `reply.md` | the person who asks | Alloy's whole reply |
+| `receipt.json` | the person who asks | What Alloy was given: who asked and when, surface, workspace, `fresh_context`, `later_sources_visible`, `code_access`, `recordings_uploaded`, `documents_attached`, `reply_saved_whole`, `conversation_ref`, `credits`, `manifest_sha256`. The handoff is unverified until every field is filled |
+| `grades/<grader>.json` | grade | Scores, reasons, outcome, `supports_claim` (`yes`, `partly`, `no`, `unverified`, `none cited`), and `based_on`: hashes of the key, reply, question and payload. Earlier grades move to `grades/history/` |
+| `rulings.draft.json` | report | Agreed criteria filled in, disputed ones empty with each grader's score; `reason`, `accepted_action`, `follow_up` to write. Written once, never overwritten; marked `stale` if the grades change |
+| `rulings.json` | the engineer, via `rule` | Outcome, scores, reason, accepted action, follow-up, confirmed by name |

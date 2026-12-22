@@ -5,7 +5,7 @@ time. If the earliest it could have appeared is after, it is excluded. In betwee
 unknown (often a date-only record on the incident's own day), so it is held back and the report
 shows the context that cost. A date is never turned into an exact time.
 """
-from .common import read_json, t, write_json
+from .common import order, read_json, t, write_json
 
 
 def decide(r, when):
@@ -33,7 +33,7 @@ def admit(records, recordings, case):
     for r in records:
         if r["kind"] == "page" and out[r["id"]]["status"] == "admitted":
             k = r.get("ref") or r["title"]
-            if k not in newest or r["latest"] > newest[k]["latest"]:
+            if k not in newest or order(r) > order(newest[k]):
                 newest[k] = r
     for r in records:
         if r["kind"] == "page" and out[r["id"]]["status"] == "admitted":

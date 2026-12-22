@@ -45,9 +45,16 @@ class Demo(unittest.TestCase):
         write_json(self.case / "leaks.json", d)
 
     def packaged(self):
+        """The order a person follows: leak decisions, package, bundle (and decide any metadata flags), approve."""
         self.keep_flags()
         package.build(self.case, self.records)
+        res = bundle.build(self.case, self.dir / "recordings.jsonl")
+        if res["undecided_flags"]:
+            leaks.accept_drafts(self.case, "test")
+            res = bundle.build(self.case, self.dir / "recordings.jsonl")
+        assert res["ready_for_approval"], res
         package.approve(self.case, "test")
+        return res
 
 
 class Times(Demo):
@@ -208,7 +215,7 @@ class Bundle(Demo):
         (self.case / "bundle" / "sdk-upload" / "stack_1300.metadata.json").unlink()
         self.assertFalse(bundle.check(self.case / "bundle")["ok"])
 
-    def test_bundle_refuses_an_unapproved_case(self):
+    def test_bundle_refuses_an_unpackaged_case(self):
         with self.assertRaises(SystemExit):
             bundle.build(self.case, self.dir / "recordings.jsonl")
 
@@ -223,7 +230,7 @@ class Discovery(Demo):
 
     def test_thin_history_gets_a_readiness_verdict_not_a_backtest(self):
         summ = readiness.readiness_summary(readiness.assess(self.records, self.recordings))
-        self.assertIn("too few eligible incidents", summ["verdict"])
+        self.assertIn("one-case pilot", summ["verdict"])
 
 
 GOOD = {"scores": {"cause": 2, "evidence": 2, "fix": 2, "limits": 1, "cites": 1, "false_claims": 0},
@@ -301,6 +308,7 @@ class Reporting(Demo):
 
 class Citations(Demo):
     def test_the_four_questions(self):
+        self.packaged()
         reply = (self.case / "reply.md").read_text() + "\nSee also ARM-9 and the Postmortem: cup drops on tall stacks.\n"
         c = citations.check(self.case, reply, self.records)
         by = {n["source"]: n for n in c["named"]}

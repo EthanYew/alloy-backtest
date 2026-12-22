@@ -4,8 +4,8 @@
   llm_grader.py claude [--model M]     uses `claude -p` (Claude Code), with no tools
   llm_grader.py codex  [--model M]     uses `codex exec` in a read-only sandbox
 
-The model sees the key, the rubric, the question and the reply. It is the customer's grader:
-whichever provider runs it sees the key.
+The model sees the key, the rubric, the question, the reply and the approved evidence text. It is the customer's
+grader: whichever provider runs it sees the key.
 """
 import json
 import subprocess
@@ -27,6 +27,9 @@ Grade only against the key and the evidence that was available at the decision t
 # What the agent could see (index of the approved evidence)
 {snapshot_index}
 
+# The approved evidence text ({evidence_note})
+{evidence_text}
+
 # The agent's reply
 {reply}
 
@@ -34,7 +37,9 @@ Return only one JSON object, nothing else, in this shape:
 {{"scores": {{"cause": 0-2, "evidence": 0-2, "fix": 0-2, "limits": 0-1, "cites": 0-1, "false_claims": <count>}},
   "reasons": {{"cause": "...", "evidence": "...", "fix": "...", "limits": "...", "cites": "...", "false_claims": "..."}},
   "outcome": "useful" | "wrong" | "rightly_inconclusive",
-  "supports_claim": "yes" | "partly" | "no" | "none cited"}}
+  "supports_claim": "yes" | "partly" | "no" | "unverified" | "none cited"}}
+supports_claim: do the sources the reply cites say what it claims? Check against the evidence text above. Say
+"unverified" when a claim rests on something you were not given, such as a recording measurement.
 Each reason is one sentence that quotes or names what in the reply earned or lost the points."""
 
 
@@ -42,6 +47,9 @@ def main():
     provider = sys.argv[1]
     model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None
     data = json.load(sys.stdin)
+    data.setdefault("evidence", {})
+    data.setdefault("evidence_note", "no evidence text supplied")
+    data["evidence_text"] = "\n\n".join(f"## {name}\n{body}" for name, body in data["evidence"].items()) or "(none)"
     prompt = PROMPT.format(**data)
     if provider == "claude":
         cmd = ["claude", "-p", "--output-format", "text", "--tools", ""] + (["--model", model] if model else [])

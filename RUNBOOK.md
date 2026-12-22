@@ -9,7 +9,7 @@ The agent never decides for the engineer. Where the table says "Engineer", the a
 
 ## At a glance
 
-Times are for one team choosing five cases; "a case" rows are multiplied by five in the total. **Engineer** is the engineer's hands-on time, which is what the team gives up; **Agent** is time the agent or scripts run on their own. Rows marked *measured* were timed on a real repo (about 1,000 records, 400 recordings); the rest are estimates until friends' runs time them.
+Times are for one team choosing five cases; "a case" rows are multiplied by five in the total. **Engineer** is the engineer's hands-on time, which is what the team gives up; waiting on Alloy is counted separately, since the engineer can do other work meanwhile. **Agent** is time the agent or scripts run on their own. Rows marked *measured* were timed on a real repo (about 1,000 records, 400 recordings); the rest are estimates until friends' runs time them.
 
 | # | Step | Agent does | Engineer does | Engineer | Agent | Output |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -20,18 +20,22 @@ Times are for one team choosing five cases; "a case" rows are multiplied by five
 | 4 | Write each case | Pre-fills the case, interview and key; interviews | Corrects the drafts, sets the decision time, approves the key | 15–25 min a case | 5 min a case | `cases/<ID>/` |
 | 5 | Freeze | Runs the cutoff; shows held records | Says whether any held record was known in time | 5 min a case | seconds | `admissions.json` |
 | 6 | Leak review | Runs the scan; drafts and explains each decision | Confirms the drafts or changes them | 2–5 min a case | seconds | `leaks.json` |
-| 7 | Package | Builds the payload and a review page | Reads the review page, approves by name | 5 min a case | seconds | `ask/`, `review.md`, `manifest.json` |
-| 8 | Bundle | Builds the upload; trims recordings and drops chosen topics; checks it | Exports non-MCAP recordings; blurs images that stay in | 5–10 min a case | seconds | `bundle/` |
-| 9 | Ask Alloy | Nothing (it must not see this) | Uploads, asks once, saves the reply | 15–30 min a case, mostly waiting | | `reply.md`, `receipt.md` |
-| 10 | Grade | Runs both graders | | | 2–5 min a case | `grades/` |
-| 11 | Rule and report | Builds the report; drafts rulings where graders agree | Fills disputed criteria, confirms each ruling; decides what to share | 5 min a case, plus 15 min | seconds | `report.html`, `rulings.json`, `fde-brief.md` |
-| | **Total, five cases** | | | **5–8.5 hours** (315–505 min) | **1.25–2.5 hours** (75–150 min) | |
+| 7 | Package | Builds the payload, scans it and the question, writes a review page | | | seconds | `ask/`, `review.md` |
+| 8 | Bundle | Builds the upload; trims recordings to the decision time, drops chosen topics, scans metadata; checks it is complete | Exports non-MCAP recordings; blurs images that stay in; decides any metadata flag or waives a missing recording | 5–10 min a case | seconds | `bundle/`, `receipt.template.json` |
+| 9 | Approve | Shows the review page with the upload inventory | Reads it, approves by name | 5 min a case | seconds | `manifest.json` |
+| 10 | Ask Alloy | Nothing (it must not see this) | Runs `verify`, uploads, asks once, saves the reply, fills the receipt | 7–12 min a case, plus 10–20 min waiting | | `reply.md`, `receipt.json` |
+| 11 | Grade | Runs both graders | | | 2–5 min a case | `grades/` |
+| 12 | Rule and report | Builds the report; drafts rulings where graders agree | Fills disputed criteria, writes the reason and accepted action, confirms each ruling; decides what to share | 5 min a case, plus 15 min | seconds | `report.html`, `rulings.json`, `fde-brief.md` |
+| | **Total, five cases** | | | **4.5–7 hours** hands-on (275–415 min), plus **1–1.5 hours** waiting on Alloy (50–100 min) | **1.25–2.5 hours** (75–150 min) | |
 
 **End to end, five cases:**
-- **Engineer:** about 1–1.5 hours once, plus about 50–85 minutes a case: **5–8.5 hours in all**, down from an estimated 8–13 before the drafting and trimming steps. Asking Alloy (step 9) is now the largest part of each case.
+- **Engineer:** about 1–1.5 hours once, plus about 45–65 minutes of hands-on work a case: **4.5–7 hours in all**, plus 1–1.5 hours waiting on Alloy's replies. An earlier version of this table counted that waiting as the engineer's time, and gave 5–8.5 hours; before the drafting and trimming steps it was 8–13.
 - **Agent:** about 1–2.5 hours, most of it collecting from Jira, Confluence and Slack and reading candidates.
-- **Elapsed:** 1.5–2 working days. The engineer's steps can be split across days, but each case's steps 4 to 9 go in order.
-- **Before Alloy is asked anything** (steps 0 to 8), the engineer spends about 3.5–5 hours. A team that only wants the readiness verdict stops after step 3: about an hour of the engineer's time.
+- **Elapsed:** 1.5–2 working days. The engineer's steps can be split across days, but each case's steps 4 to 10 go in order.
+- **Before Alloy is asked anything** (steps 0 to 9), the engineer spends about 3.5–5 hours. A team that only wants the readiness verdict stops after step 3: about an hour of the engineer's time.
+- **With fewer than five eligible incidents**, run one case end to end (about 2 hours of the engineer's time) as a pilot of the flow, not as a verdict on Alloy.
+
+**What the first pilots should measure**, to replace these estimates: the engineer's hands-on minutes per step and per case, the waiting time on Alloy, how many held records the engineer re-timed, how many drafted decisions they changed, how many recordings needed export or a waiver, and the credits per case. `python3 -m backtest status cases` shows where every case stands.
 
 ## 0. Install (engineer, 10–20 minutes)
 
@@ -71,7 +75,7 @@ Then it drafts `scope.md`, and you correct it:
 - **Who sees what:**
   - the agent sees everything in scope
   - graders see the keys
-  - Alloy sees only what you approve in step 7
+  - Alloy sees only what you approve in step 9
 
 ## 2. Collect (agent; engineer answers questions)
 
@@ -159,7 +163,7 @@ python3 -m backtest leaks cases/<ID> --records records.jsonl --accept-drafts --b
 
 Each confirmed flag records who confirmed it. `--accept-drafts keep` confirms only the drafts that keep a record. Packaging refuses to run until every flag has a decision.
 
-## 7. Package and approve (engineer signs)
+## 7. Package (agent)
 
 ```
 python3 -m backtest package cases/<ID> --records records.jsonl
@@ -167,16 +171,9 @@ python3 -m backtest package cases/<ID> --records records.jsonl
 
 `ask/` is built only from what you admitted. The build refuses to finish if it finds text from the key.
 
-It also writes `review.md` beside `ask/`, never in it. It shows the question, what goes in, what was left out and why, the leak decisions, and the recordings and code. Read it, open any evidence file it raises a doubt about, then:
+It also writes `review.md` beside `ask/`, never in it. It shows the question, what goes in, what was left out and why, the leak decisions, and the recordings and code. The question is scanned too: if `question.md` holds text from the key, the package is refused until the question is the words as first asked. Don't approve yet: the bundle comes first, so approval covers what is actually delivered.
 
-```
-python3 -m backtest approve cases/<ID> --by "<your name>"
-python3 -m backtest verify cases/<ID>
-```
-
-From here on, any edit fails `verify` until you approve again.
-
-## 8. Bundle for Alloy (agent builds; engineer exports and blurs if needed)
+## 8. Bundle for Alloy (agent builds; engineer exports, blurs, and decides any flag)
 
 `python3 -m backtest bundle cases/<ID> --recordings recordings.jsonl --drop-topics 'camera|image'`
 
@@ -187,16 +184,32 @@ From here on, any edit fails `verify` until you approve again.
 | `bundle/code.txt` | The code revision to pin |
 
 The bundle does two things to recordings, and never changes your source files:
-- **Trims** any recording marked `trim` to the decision time.
+- **Trims** any recording that runs past the decision time, checked against the file as it is now, not as it was indexed.
 - **Drops** topics matching `--drop-topics`, such as camera images you'd rather not send.
 
 Each changed recording's sidecar records what was cut. Uncompressed MCAP is handled directly. Compressed MCAP (zstd or lz4, the usual default) needs the `mcap` CLI; `doctor` says whether you have it.
 
-Two things stay with you:
+It also scans every sidecar field and MCAP metadata record for text from the key, and adds any hit to `leaks.json`. Decide it like any other flag; `exclude` strips that field or record on the next build.
+
+`bundle/check.json` says whether the bundle is `ready_for_approval`: the format passes, no flag is undecided, and every recording the case names was delivered. A missing recording blocks it. If the case holds without it, waive it in `case.json`, with the reason: `"waivers": {"stack_1300": "the 15:10 run shows the same drops"}`. The upload inventory is added to `review.md`.
+
+Three things stay with you:
 - **Export** recordings that aren't MCAP yet, then index them and run the bundle again.
 - **Blur** anything sensitive in images you keep, such as faces.
+- **Decide** any metadata flag, or waive a missing recording.
 
-## 9. Ask Alloy (engineer, in a separate session)
+## 9. Approve (engineer signs)
+
+Read `review.md`, including its upload inventory, and open any evidence file it raises a doubt about. Then:
+
+```
+python3 -m backtest approve cases/<ID> --by "<your name>"
+python3 -m backtest verify cases/<ID>
+```
+
+Approval covers the payload, the bundle, and the source recordings and sidecars the bundle was built from. From here on, any change, including a recording replaced on disk, fails `verify` until you rebuild the bundle and approve again. `approve` refuses a bundle that isn't ready, or a payload that changed after the bundle was built.
+
+## 10. Ask Alloy (engineer, in a separate session)
 
 The agent that wrote the keys must not ask. Use one of these:
 - Alloy's own interface, in a separate browser session.
@@ -208,9 +221,11 @@ Set up the context:
 - **Text:** attach `documents.zip`.
 - **Fresh workspace:** use one that hasn't seen later history, if you can.
 
-Ask the question in `question.md` once. Save Alloy's whole reply to `cases/<ID>/reply.md`. In `cases/<ID>/receipt.md`, write the time, the surface you used and the credits spent.
+Run `verify` first. Ask the question in `question.md` once. Save Alloy's whole reply to `cases/<ID>/reply.md`.
 
-## 10. Grade (agent)
+Copy `receipt.template.json` to `cases/<ID>/receipt.json` and fill in every field: who asked and when, the surface and workspace, whether the session was fresh and whether later history was visible, how Alloy reached the code, whether the recordings were uploaded and the documents attached, whether you saved the reply whole, a link to the conversation, the credits spent, and the hash from `manifest.json`. Until every field is filled, the report calls the handoff **unverified**: the receipt is the only record of what Alloy was actually given.
+
+## 11. Grade (agent)
 
 ```
 python3 -m backtest grade cases/<ID> --graders graders/graders.toml --rubric skills/backtest/reference/rubric.md
@@ -227,9 +242,9 @@ Each grader scores the reply against your key, using the rubric in `skills/backt
 | Cites | 0 to 1 |
 | False claims | minus 1 each |
 
-Each grader gives a reason for each score, and an outcome: `useful`, `wrong` or `rightly_inconclusive`. A grader that fails is recorded as failed, not hidden.
+Each grader gives a reason for each score, and an outcome: `useful`, `wrong` or `rightly_inconclusive`. Graders get the approved evidence text, so they can check whether a cited source supports the claim; they don't get recordings, so a claim that rests on one is `unverified`. A grader that fails is recorded as failed, not hidden. Grading again keeps the earlier grades in `grades/history/`. A grade made before the key, reply, question or payload changed is shown as stale and left out.
 
-## 11. Rule and report (engineer rules)
+## 12. Rule and report (engineer rules)
 
 `python3 -m backtest report cases --records records.jsonl`
 
@@ -247,33 +262,40 @@ Each grader gives a reason for each score, and an outcome: `useful`, `wrong` or 
 - Disputed criteria are left empty (`null`), with each grader's score and reason beside them.
 - So is the outcome, if the graders differ.
 
-Fill the empty ones, check the rest, then confirm:
+Fill the empty ones, check the rest, and write:
+- `reason`: why, in a sentence or two
+- `accepted_action`: the next step you accept from the reply; for `rightly_inconclusive`, the check that would settle it
+- `follow_up`, optional: what Alloy should have done differently
+
+Then confirm:
 
 ```
 python3 -m backtest rule cases/<ID> --by "<your name>"
 ```
 
-It refuses while anything is empty, and writes `rulings.json` with your name.
+It refuses while anything is empty, or while the draft is marked stale (the grades changed after it was written). It writes `rulings.json` with your name, and rebuilds the report and the brief. The draft is never overwritten by a later `report`.
 
 The headline appears only once you've ruled: "Given the approved evidence, Alloy produced an engineer-accepted next step in X of Y completed cases; Z more were blocked or unscorable." A case Alloy never answered is marked `blocked` in its `case.json`, never scored as a zero.
 
-`cases/fde-brief.md` is a one-page summary, with no incident text, for a first call with Alloy. Share it only if you choose to.
+`cases/fde-brief.md` is a one-page summary for a first call with Alloy: each case's outcome, your reason and accepted action, what evidence was held back or not supplied, and whether the handoff is verified. It holds no incident text beyond what you wrote in a ruling. Share it only if you choose to.
+
+The demo is marked `"synthetic": true` in its `case.json`, and every page it produces says so.
 
 ## What was streamlined
 
-The engineer's time for five cases was estimated at 8–13 hours before these steps. With them it is about 5–8.5. Both are estimates until teams time real runs.
+The engineer's time for five cases was estimated at 8–13 hours before these steps. With them it is about 4.5–7 hours hands-on, plus 1–1.5 hours waiting on Alloy. Both are estimates until teams time real runs.
 
 | Stage | Before | Now | Saves about |
 | --- | --- | --- | --- |
 | 8. Trim and scrub recordings | By hand, per case | `bundle` trims to the decision time and drops chosen topics. Exporting to MCAP and blurring kept images stay manual | 1–1.5 hours |
 | 4. Interview and key | 12 questions answered from scratch | `draft-case` pre-fills the case, the interview and a draft key from the history; the engineer corrects them | 50 min |
 | 6. Leak review | Every flag decided one by one | Each flag comes with a drafted decision and reason; the engineer confirms in one pass | 15–50 min |
-| 11. Rulings | A ruling written for every case | Agreed criteria are pre-filled; the engineer fills only the disputed ones and confirms with `rule` | 25 min |
-| 7. Reading the payload | Every file of every case | `review.md`: one page per case, then only the files it raises a doubt about | 25 min |
+| 12. Rulings | A ruling written for every case | Agreed criteria are pre-filled; the engineer fills only the disputed ones and confirms with `rule` | 25 min |
+| 9. Reading the payload | Every file of every case | `review.md`: one page per case, then only the files it raises a doubt about | 25 min |
 | 0–1. Setup | Find what's missing by trial | `doctor` checks tools and sign-ins; `sources.md` and `profile.json` carry over to the next run | 5–15 min, more on reruns |
 
 Not yet streamlined:
-- **Asking Alloy** (step 9, 15–30 minutes a case) is the largest remaining step. Automating it needs Alloy's own interfaces, so it waits for week one at Alloy. It would bring the total to about 4–7 hours.
+- **Asking Alloy** (step 10, 7–12 minutes of hands-on work a case, plus 10–20 waiting) is the largest remaining step. Automating it needs Alloy's own interfaces, so it waits for week one at Alloy. It would save about half an hour over five cases, and make the receipt automatic.
 - **Collecting** from Jira, Confluence and Slack still takes the agent 15–60 minutes. It costs the engineer nothing.
 
 Two steps should never be streamlined: the engineer approving each key, and asking Alloy from a session that has never seen the keys.

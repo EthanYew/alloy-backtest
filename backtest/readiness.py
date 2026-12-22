@@ -9,7 +9,7 @@ asked if its question can be answered from text and code, and the report says so
 import collections
 import re
 
-from .common import t
+from .common import order, t
 
 # General words only. A team's own words (and the labels it gives bugs) go in a profile, which adds to these.
 DEFAULTS = dict(
@@ -80,12 +80,12 @@ def incidents(records, prof):
         if (r.get("incident") or (r["kind"] == "ticket" and is_incident_ticket(r, prof))
                 or (r["kind"] == "page" and prof["postmortem"].search(r["title"]))
                 or (r["kind"] == "message" and kids[r["id"]])):
-            out.append((r, [r] + sorted(kids[r["id"]], key=lambda k: k["earliest"])))
+            out.append((r, [r] + sorted(kids[r["id"]], key=lambda k: t(k["earliest"]))))
     # Pages have one record per version: keep the latest version of each page as the candidate.
     latest = {}
     for root, group in out:
         key = (root["source"], root.get("ref") or root["title"]) if root["kind"] == "page" else root["id"]
-        if key not in latest or root["latest"] > latest[key][0]["latest"]:
+        if key not in latest or order(root) > order(latest[key][0]):
             latest[key] = (root, group)
     return list(latest.values())
 
@@ -126,8 +126,10 @@ def check(root, group, recordings, prof=None, links=()):
     res["reasons"] = why or (["eligible"] if recs else ["eligible on text and code only: no recordings found"])
     revs = res["code_revision"]
     res["code_exact"] = bool(revs) and not all(c.endswith("-dirty") for c in revs)
+    if not recs and not revs:
+        res.setdefault("warnings", []).append("no recordings and no code revision: Alloy would get text only")
     if revs and not res["code_exact"]:
-        res["warnings"] = ["every recording ran uncommitted code: the exact code can't be recovered, only the commit under it"]
+        res.setdefault("warnings", []).append("every recording ran uncommitted code: the exact code can't be recovered, only the commit under it")
     res["score"] = sum([res["first_report"], res["cause"], res["fix"], bool(recs), bool(res["code_revision"])])
     return res
 
@@ -196,8 +198,13 @@ def write_markdown(rows, path, limit=10):
 def readiness_summary(rows):
     ok = [r for r in rows if r["eligible"]]
     with_rec = [r for r in ok if r["recordings"]]
-    verdict = ("ready for a backtest" if len(ok) >= 5 else
-               "too few eligible incidents for a backtest: start forward tests on new incidents, and use this report to see what to capture")
+    if len(ok) >= 5:
+        verdict = "ready for a backtest: pick about five cases"
+    elif ok:
+        verdict = (f"ready for a one-case pilot ({len(ok)} eligible): run one case end to end first; about five are needed "
+                   "before the results say much about Alloy, so add forward tests on new incidents")
+    else:
+        verdict = "not ready: no eligible incident. Start forward tests on new incidents, and use this report to see what to capture"
     return dict(candidates=len(rows), eligible=len(ok), eligible_with_recordings=len(with_rec),
                 eligible_with_exact_code=sum(1 for r in ok if r.get("code_exact")), verdict=verdict,
                 blockers=collections.Counter(w for r in rows for w in r["reasons"] if not r["eligible"]).most_common())

@@ -121,7 +121,11 @@ class Rulings(Demo):
             report.rule(self.case, "dana")
         d["scores"]["evidence"] = 1
         write_json(self.case / "rulings.draft.json", d)
-        self.assertEqual(report.rule(self.case, "dana"), "useful")
+        with self.assertRaises(SystemExit):  # a ruling needs its reason and the accepted action
+            report.rule(self.case, "dana")
+        d.update(reason="Right cause, one log line short.", accepted_action="Re-seat the camera cable and re-run the stack.")
+        write_json(self.case / "rulings.draft.json", d)
+        self.assertEqual(report.rule(self.case, "dana")[0], "useful")
         self.assertEqual(read_json(self.case / "rulings.json")["by"], "dana")
 
 

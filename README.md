@@ -1,81 +1,65 @@
-# Alloy Backtest (prototype)
+# Alloy Backtest
 
-Turn a robotics team's closed incidents into frozen test cases for Alloy, the robotics debugging agent: each case is rebuilt as it stood before the fix, asked once, and graded against an answer key the team wrote. The team controls every step and can audit every file.
+**Would Alloy have given your team a useful next step on an incident you already solved?**
 
-This prototype covers the customer's side: finding candidate incidents, checking whether the history is ready, cutting each case off at the moment of the decision, reviewing leaks, packaging an approved payload, laying it out the way Alloy takes uploads, and grading replies. **It does not upload to Alloy or ask it anything.** Asking is a person's step, in a session that never sees the keys.
+Backtest helps your engineer and coding agent reconstruct the question, recordings and team knowledge available **before the cause was known**, then review Alloy's reply against an engineer-approved answer key. Use it to make an Alloy trial decision from cases your team can judge.
 
-## Try it in two minutes, no accounts needed
+**Status:** an engineer-assisted prototype. Case preparation and reporting run locally; a person uploads the case to Alloy and saves its reply.
 
-A made-up team with a cup-stacking arm, two recordings and one incident:
+## How it works
+
+| Stage | Backtest and your coding agent | Your engineer |
+| --- | --- | --- |
+| **1. Find incidents** | Collect scoped history, suggest candidates and flag missing evidence. | Approve access and choose cases. |
+| **2. Define success** | Draft the question, suggested decision time and key. | Correct the drafts and decide what would have helped. |
+| **3. Prepare evidence** | Apply the cutoff, hold uncertain records and flag possible answer leaks. | Resolve uncertainties and approve the evidence. |
+| **4. Ask Alloy** | Produce a document ZIP, prepared MCAP files and available code-revision metadata. | Establish a separate Alloy context, provide the intended code and evidence, ask once, and save the reply. |
+| **5. Judge the result** | Run chosen graders; assemble scores, disagreements and citation checks. | Decide whether the answer was useful, wrong or appropriately inconclusive. |
+
+Outputs include a **readiness report**, **case review and upload bundle**, and **HTML results report with a brief for Alloy**. Cases you mark blocked or unscorable remain visible in the report.
+
+## See the workflow
+
+[Run the synthetic demo](examples/demo/README.md): one incident, two recordings, and a cup-stacking arm. Earlier knowledge stays available; later fixes are excluded in this example.
+
+It needs Python 3.11+ and no accounts. A supplied reply and fixed graders demonstrate the workflow: **no Alloy request or model grading occurs**.
+
+## Use your own history
+
+You need an engineer who worked the incidents, recoverable historical evidence, and an Alloy environment whose context you can control.
 
 ```sh
-python3 examples/demo/make_demo.py demo-run
-D=demo-run; C=$D/cases/ARM-7
-python3 -m backtest index $D/recordings --offset=-07:00 --out $D/recordings.jsonl
-python3 -m backtest check $D/records.jsonl --recordings $D/recordings.jsonl
-python3 -m backtest readiness $D/records.jsonl --recordings $D/recordings.jsonl --out $D/readiness
-python3 -m backtest cutoff $C --records $D/records.jsonl --recordings $D/recordings.jsonl
-python3 -m backtest leaks $C --records $D/records.jsonl
-# Read each flag's drafted decision in $C/leaks.json, change any you disagree with, then confirm the rest:
-python3 -m backtest leaks $C --records $D/records.jsonl --accept-drafts --by "your name"
-python3 -m backtest package $C --records $D/records.jsonl
-python3 -m backtest approve $C --by "your name"
-python3 -m backtest bundle $C --recordings $D/recordings.jsonl --drop-topics camera
-python3 -m backtest grade $C --graders tests/fixtures/graders.toml --rubric skills/backtest/reference/rubric.md
-python3 -m backtest report $D/cases --records $D/records.jsonl
-# Fill any empty criteria in $C/rulings.draft.json, then:
-python3 -m backtest rule $C --by "your name"
+git clone https://github.com/EthanYew/alloy-backtest.git
+cd alloy-backtest
+python3 -m backtest doctor
 ```
 
-Then open `demo-run/cases/report.html`. The demo's grader is a stub that calls no model. Tests: `python3 -m unittest discover tests`.
+Point your agent at [the backtest skill](skills/backtest/SKILL.md) and say:
 
-What to look for: the incident's own ticket is **held** (only its date is known, so its order on the day is unknown); the Slack post with a timestamp is admitted; the page is rolled back to the version current at the time; the postmortem and the fix are excluded; the older ticket on the same fault stays in; and the recording that runs past the decision is trimmed to it in the bundle, with the camera topic dropped from both. `review.md` in the case folder is the one page to read before approving.
+> Run a backtest on our history. Start by mapping the sources and proposing a scope for me to approve.
 
-## Use it on your own team
+Run module commands from the checkout; keep history and keys in a separate run directory. The [runbook](RUNBOOK.md) covers each step, review points and Claude Code plugin installation.
 
-Follow `RUNBOOK.md`: it says, step by step, what the agent does and what the engineer decides, from install to graded results, with time estimates for each step. For five cases, expect about 5–8.5 hours of an engineer's time over 1.5–2 days, or about an hour for the readiness verdict alone. Start with `python3 -m backtest doctor`.
+The guided workflow aims for about **five eligible cases**; with fewer, it runs **one case end to end** as a pilot of the flow. For five cases, the planning estimate is **4.5–7 hours of the engineer's hands-on time, plus 1–1.5 hours waiting on Alloy, over 1.5–2 days**; this is not a measured customer result. A readiness assessment can be used on its own. `python3 -m backtest status RUN` shows where each case stands.
 
-Install it as a Claude Code plugin (`/plugin marketplace add EthanYew/alloy-backtest`, then `/plugin install alloy-backtest`), or point your agent at `skills/backtest/SKILL.md`. Your agent reads Jira, Confluence, Slack and GitHub through the MCP servers or CLIs you already use, writes `records.jsonl`, and runs the steps. It stops for a person at scope, case choice, keys, leak decisions, approval and rulings.
+## Current coverage
 
-If your history is thin, the readiness report is the result: it says which incidents are eligible and what to start capturing.
+- **Collection:** git and GitHub are scripted. Your agent collects Jira, Confluence and Slack through existing tools. ClickHouse rows and Grafana dashboards are not collected.
+- **Recordings:** MCAP trimming and topic filtering are implemented. Compressed MCAP needs the `mcap` CLI; other formats need export. Isolating the intended source code is manual.
+- **Grading:** configurable commands. The supplied adapters receive the key, question, reply and the approved evidence text; recordings are not sent to graders, so claims resting on them are marked unverified. Grades are tied to the inputs they used and shown as stale if those change. The engineer makes the final judgement, with a reason and an accepted next action.
 
-Requires Python 3.11+, standard library only.
+The bundle checks that every named recording was delivered (or waived with a reason) and scans recording metadata for answer text, and approval covers the bundle and its source files. The prototype does not verify ingestion or enforce isolation inside Alloy: the person who asks records what Alloy was given in `receipt.json`, and the report calls the handoff unverified until they do.
 
-## What's real and what's manual
+## Data and control
 
-| Step | Status |
-| --- | --- |
-| Mapping where the team's incidents live | Your agent, with the engineer: `sources.md` and a `profile.json` of the team's own labels and words. No layout is assumed |
-| Collecting from git and GitHub | Scripted: `backtest collect-git` (commits, every version of named docs, PRs, issues with comments, notes outside git, sections of a fix log) |
-| Collecting from Jira, Confluence, Slack | Your agent, through your own MCP servers, following `reference/collecting.md`. Not scripted |
-| Recordings | MCAP files with a `*metadata*.json` sidecar; start and end are read from the file, the code revision from the sidecar |
-| Discovery and readiness | Scripted: general patterns plus the team's profile, and fix links from commits and PRs that name a ticket. Then the agent reads every candidate and drafts a shortlist; a person picks the cases |
-| Drafting each case | Scripted: `draft-case` pre-fills the case, the interview and a draft key from the history. An engineer corrects them; nothing runs on a draft |
-| Cutoff, leak flags, package, approval, bundle check | Scripted. Each leak flag comes with a drafted decision, and each payload with a one-page `review.md`; a person confirms the flags and approves the payload |
-| Trimming recordings and dropping topics | Scripted in `bundle`: cut to the decision time, chosen topics (such as camera images) dropped, source files untouched. Compressed MCAP needs the `mcap` CLI. Exporting to MCAP and blurring kept images are manual |
-| Uploading and asking Alloy | Manual, by a person, outside this tool |
-| Grading | Commands in `graders/graders.toml`; the example runs Claude Code and Codex CLI, each under your own account |
-| Rulings | Drafted where graders agree; an engineer fills the disputed criteria and confirms with `rule`. No headline until someone rules |
+Your authoring agent sees scoped history and answer keys; chosen grader providers also receive the keys. Keep keys and review notes out of the asking context.
 
-Not collected: ClickHouse rows, Grafana dashboards.
+See [trust and privacy](skills/backtest/reference/trust-and-privacy.md), the [case schema](skills/backtest/reference/case-schema.md), and the [rubric](skills/backtest/reference/rubric.md).
 
-## Who sees what
+## Development
 
-Your agent sees the history in scope and the keys. **Each grader's provider sees the keys**, so choose graders you already trust with this data. Alloy sees only the approved payload a person gives it. See `skills/backtest/reference/trust-and-privacy.md`.
+Core: Python 3.11+, standard library. Collection and grading may require additional tools or accounts.
 
-"Customer-controlled" is not "neutral": graders are models with blind spots. That is why two graders from different providers score each case, disagreements are shown, and an engineer rules.
+Tests: `python3 -m unittest discover tests`.
 
-## Layout
-
-```
-skills/backtest/SKILL.md       the steps, the stops for a person, the three contexts
-skills/backtest/reference/     rubric, file schema, collecting, interview, trust and privacy
-backtest/                      the scripts (python3 -m backtest <step>)
-graders/                       grader config and an LLM grader for claude or codex
-examples/demo/                 the made-up team
-tests/                         unit tests on the demo
-```
-
-## License
-
-MIT. See `LICENSE`.
+MIT. See [LICENSE](LICENSE).

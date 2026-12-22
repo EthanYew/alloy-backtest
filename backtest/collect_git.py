@@ -96,13 +96,26 @@ def utc_to(s, offset):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(tz).isoformat()
 
 
-def pull_requests(repo, offset, limit=1000):
-    raw = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", str(limit), "--json",
-                          "number,title,body,createdAt,updatedAt,mergedAt,author,headRefName,url"],
-                         cwd=repo, capture_output=True, text=True, check=True).stdout
+def slug(repo):
+    """owner/name of the GitHub repository, so PR and issue ids stay unique across repositories."""
+    meta = json.loads(subprocess.run(["gh", "repo", "view", "--json", "owner,name"], cwd=repo, capture_output=True,
+                                     text=True, check=True).stdout)
+    return f"{meta['owner']['login']}/{meta['name']}"
+
+
+def qualified(kind, n, repo):
+    return f"{kind}:{repo}#{n}" if repo else f"{kind}:{n}"
+
+
+def pull_requests(repo, offset, limit=1000, coverage=None, name=""):
+    raw = json.loads(subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", str(limit), "--json",
+                                     "number,title,body,createdAt,updatedAt,mergedAt,author,headRefName,url"],
+                                    cwd=repo, capture_output=True, text=True, check=True).stdout)
+    if coverage is not None and len(raw) >= limit:
+        coverage.append(f"pull requests: stopped at the limit of {limit}; older PRs were not collected")
     out = []
-    for p in json.loads(raw):
-        out.append(dict(id=f"pr:{p['number']}", source="github", kind="pr", ref=f"PR-{p['number']}",
+    for p in raw:
+        out.append(dict(id=qualified("pr", p["number"], name), repo=name or None, source="github", kind="pr", ref=f"PR-{p['number']}",
                         title=p["title"], text=(p.get("body") or "").strip(),
                         author=(p.get("author") or {}).get("login"),
                         earliest=utc_to(p["createdAt"], offset), latest=utc_to(p["updatedAt"], offset),
@@ -131,17 +144,17 @@ def fetch_issues(repo):
         cursor = page["pageInfo"]["endCursor"]
 
 
-def issue_records(nodes, offset):
+def issue_records(nodes, offset, name=""):
     """Issue and comment records from GraphQL issue nodes. Kept apart from fetching so it can be tested offline."""
     who = lambda x: (x.get("author") or {}).get("login")
     span = lambda x: (utc_to(x["createdAt"], offset), utc_to(x.get("lastEditedAt") or x["createdAt"], offset),
                       "written, to its last edit" if x.get("lastEditedAt") else "written (never edited)")
     out = []
     for n in nodes:
-        iid = f"issue:{n['number']}"
+        iid = qualified("issue", n["number"], name)
         lo, hi, basis = span(n)
         comments = n.get("comments") or {}
-        rec = dict(id=iid, source="github", kind="ticket", ref=f"#{n['number']}", title=n["title"],
+        rec = dict(id=iid, repo=name or None, source="github", kind="ticket", ref=f"#{n['number']}", title=n["title"],
                    text=(n.get("body") or "").strip(), author=who(n), labels=[l["name"] for l in (n.get("labels") or {}).get("nodes", [])],
                    earliest=lo, latest=hi, time_basis=f"issue {basis}")
         if n.get("closedAt"):
@@ -176,8 +189,13 @@ def notes(folder, offset, start=None):
     return out
 
 
-def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:00", section_docs=(), issues=False):
+def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:00", section_docs=(), issues=False,
+            since=None, until=None, coverage=None):
+    """All records, oldest knowledge included unless since is given. coverage, if a list, gets a note for every
+    limit hit or range applied, so the readiness report can say what wasn't collected."""
     repo = Path(repo)
+    coverage = [] if coverage is None else coverage
+    name = slug(repo) if (prs or issues) else ""
     recs = changes(repo, branch)
     for path in tracked(repo, list(docs) + list(section_docs)):
         versions = doc_versions(repo, branch, path)
@@ -185,10 +203,21 @@ def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:0
         if any(fnmatch.fnmatch(path, p) for p in section_docs):
             recs += sections(versions, offset)
     if prs:
-        recs += pull_requests(repo, offset)
+        recs += pull_requests(repo, offset, coverage=coverage, name=name)
     if issues:
-        recs += issue_records(fetch_issues(repo), offset)
-    first = min((r["earliest"] for r in recs), default=None)
+        recs += issue_records(fetch_issues(repo), offset, name)
+    first = min((r["earliest"] for r in recs), key=lambda s: dt.datetime.fromisoformat(s), default=None)
     for d in note_dirs:
         recs += notes(repo / d if not Path(d).is_absolute() else d, offset, first)
+    if since or until:
+        lo = dt.datetime.fromisoformat(since + ("T00:00:00" + offset if len(since) == 10 else "")) if since else None
+        hi = dt.datetime.fromisoformat(until + ("T23:59:59" + offset if len(until) == 10 else "")) if until else None
+        before = len(recs)
+        recs = [r for r in recs if not (lo and dt.datetime.fromisoformat(r["latest"]) < lo)
+                and not (hi and dt.datetime.fromisoformat(r["earliest"]) > hi)]
+        coverage.append(f"range {since or 'start'} to {until or 'now'}: {before - len(recs)} records outside it were left out; "
+                        "older knowledge from before the range can't be cited by Alloy")
+    gapped = sum(1 for r in recs if r.get("gaps"))
+    if gapped:
+        coverage.append(f"{gapped} records were collected only in part (see each record's gaps)")
     return recs

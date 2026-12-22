@@ -63,3 +63,9 @@ def section(md, name):
 
 def bullets(text):
     return [re.sub(r"^[-*]\s+", "", l).strip() for l in text.splitlines() if re.match(r"\s*[-*]\s+\S", l)]
+
+
+def order(r):
+    """Sort key for records: the parsed instant, never the text, so +02:00 and +00:00 compare correctly.
+    Ties go to the higher version, then the id, so the choice is deterministic."""
+    return (t(r["latest"]), r.get("version") or 0, r["id"])
