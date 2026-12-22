@@ -54,6 +54,29 @@ The package step refuses a payload that contains an answer phrase (unless a pers
 
 ## Written by the steps
 
+Each step reads the files before it and writes its own. Approval hashes everything that would be sent, so `verify` fails if any of it changes afterwards.
+
+```mermaid
+flowchart LR
+  R["records.jsonl<br/>recordings.jsonl"] --> D["draft-case"] --> C["case.json<br/>question.md<br/>key.md"]
+  C --> CU["cutoff"] --> AD["admissions.json"]
+  AD --> L["leaks"] --> LJ["leaks.json"]
+  LJ --> P["package"] --> A["ask/<br/>review.md"]
+  A --> B["bundle"] --> BD["bundle/<br/>receipt.template.json"]
+  BD --> AP["approve"] --> M["manifest.json"]
+  M --> V["verify"] --> RE["reply.md<br/>receipt.json"]
+  RE --> G["grade"] --> GR["grades/"]
+  GR --> RP["report"] --> DR["rulings.draft.json<br/>report.html"]
+  DR --> RU["rule"] --> RJ["rulings.json<br/>fde-brief.md"]
+  M -.->|"hashes"| C
+  M -.->|"hashes"| A
+  M -.->|"hashes"| BD
+  classDef cmd fill:#d8f0dc,stroke:#2e7d32,color:#000
+  class D,CU,L,P,B,AP,V,G,RP,RU cmd
+```
+
+Green boxes are commands. `reply.md` and `receipt.json` are written by the person who asks Alloy, in a separate session.
+
 | File | Step | Contents |
 | --- | --- | --- |
 | `interview.md`, `key.draft.md` | draft-case | The twelve questions pre-filled from the history, and a draft key. Only `key.md` is used |

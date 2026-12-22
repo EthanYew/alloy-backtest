@@ -180,8 +180,10 @@ def assess(records, recordings, prof=None):
 
 def write_markdown(rows, path, limit=10):
     ok = [r for r in rows if r["eligible"]]
-    lines = [f"# Candidate incidents\n", f"{len(ok)} of {len(rows)} candidates are eligible. The top {min(limit, len(ok))} are proposed; "
-             "the team keeps about five, swaps any out, and adds incidents nobody wrote up.\n",
+    lines = [f"# Candidate incidents\n", f"**Verdict:** {readiness_summary(rows)['verdict']}.\n",
+             f"{len(ok)} of {len(rows)} candidates are eligible. The top {min(limit, len(ok))} are proposed. "
+             "The team picks one to run end to end first, then adds more, up to about five; it can swap any out "
+             "and add incidents nobody wrote up.\n",
              "| # | Incident | Source | First report | Cause | Fix | Recordings | Code revision | Status |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     yes = lambda b: "yes" if b else "no"
@@ -199,7 +201,7 @@ def readiness_summary(rows):
     ok = [r for r in rows if r["eligible"]]
     with_rec = [r for r in ok if r["recordings"]]
     if len(ok) >= 5:
-        verdict = "ready for a backtest: pick about five cases"
+        verdict = "ready for a backtest: run one case end to end first, then add more, up to about five"
     elif ok:
         verdict = (f"ready for a one-case pilot ({len(ok)} eligible): run one case end to end first; about five are needed "
                    "before the results say much about Alloy, so add forward tests on new incidents")

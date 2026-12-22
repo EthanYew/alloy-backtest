@@ -90,7 +90,7 @@ A ticket is a candidate unless all its labels mark it as something else (a featu
 
 Show the team the shortlist, `candidates.md` and the verdict. If most eligible incidents ran uncommitted code (marked in the warnings), say so: Alloy would see the commit under the changes, not the code that ran.
 
-The team picks about five cases, swaps any out, and adds incidents nobody wrote up. If fewer than five are eligible, don't stop: the verdict says "ready for a one-case pilot". Run one case end to end, so the team sees the whole flow, and say plainly that one case says little about Alloy. Prefer incidents that were hard to solve, and include one where "can't tell yet" was the honest answer at the time.
+The team picks one case to run end to end first, then adds more, up to about five. It can swap any out and add incidents nobody wrote up. If fewer than five are eligible, don't stop: the verdict says "ready for a one-case pilot". Run one case end to end, so the team sees the whole flow, and say plainly that one case says little about Alloy. Prefer incidents that were hard to solve, and include one where "can't tell yet" was the honest answer at the time.
 
 ### 4. Each case: record and key (STOP)
 Pre-fill each chosen case first:

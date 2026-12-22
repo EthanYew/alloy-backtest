@@ -7,33 +7,65 @@ For a robotics team running Backtest on its own history with its own coding agen
 
 The agent never decides for the engineer. Where the table says "Engineer", the agent stops and waits.
 
+## The flow
+
+Steps 0 to 3 happen once per team. Steps 4 to 12 repeat for each case. Green steps run on their own; orange steps stop for the engineer; step 10 happens in a separate session that has never seen the keys.
+
+```mermaid
+flowchart TB
+  subgraph once["Once per team: about 1–1.5 hours of the engineer's time"]
+    direction LR
+    s0["0 Install"] --> s1["1 Survey and scope"] --> s2["2 Collect"] --> s3["3 Find candidates"]
+  end
+  subgraph each["Each case: about 45–65 minutes, plus 10–20 minutes waiting on Alloy"]
+    direction LR
+    s4["4 Write the case<br/>and key"] --> s5["5 Freeze at the<br/>decision time"] --> s6["6 Leak review"] --> s7["7 Package"] --> s8["8 Bundle"] --> s9["9 Approve"] --> s10["10 Ask Alloy"] --> s11["11 Grade"] --> s12["12 Rule"]
+  end
+  s3 -->|"pick cases"| s4
+  s12 --> out["report.html<br/>fde-brief.md"]
+  s9 -.->|"verify: any change since<br/>approval stops the ask"| s10
+  classDef eng fill:#fde7c8,stroke:#c77700,color:#000
+  classDef auto fill:#d8f0dc,stroke:#2e7d32,color:#000
+  classDef sep fill:#dde6f6,stroke:#3355aa,color:#000
+  class s0,s1,s3,s4,s5,s6,s8,s9,s12 eng
+  class s2,s7,s11 auto
+  class s10 sep
+```
+
 ## At a glance
 
-Times are for one team choosing five cases; "a case" rows are multiplied by five in the total. **Engineer** is the engineer's hands-on time, which is what the team gives up; waiting on Alloy is counted separately, since the engineer can do other work meanwhile. **Agent** is time the agent or scripts run on their own. Rows marked *measured* were timed on a real repo (about 1,000 records, 400 recordings); the rest are estimates until friends' runs time them.
+Times are for **one case end to end**, then for each further case. Steps marked *once* happen once per team; steps marked *each case* repeat for every case. **Engineer** is the engineer's hands-on time, which is what the team gives up; waiting on Alloy is counted separately, since the engineer can do other work meanwhile. **Agent** is time the agent or scripts run on their own. Rows marked *measured* were timed on a real repo (about 1,000 records, 400 recordings); the rest are estimates until friends' runs time them.
 
 | # | Step | Agent does | Engineer does | Engineer | Agent | Output |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Install | Runs `doctor` | Installs, signs in, runs the demo | 10–20 min | 1 min | Plugin installed |
-| 1 | Survey and scope | Maps where incidents live; drafts the scope and profile | Corrects the map; approves what may be read | 10–20 min (5 on a rerun) | 5–10 min | `sources.md`, `profile.json`, `scope.md` |
-| 2 | Collect | Runs the git collector; reads other tools through MCP/CLI | Answers questions | 5 min | git: seconds (*measured*: 3 s); other tools: 15–60 min | `records.jsonl`, `recordings.jsonl` |
-| 3 | Find candidates | Runs readiness; reads every candidate; drafts a shortlist | Picks about five | 15–20 min | script: under 1 s (*measured*); reading: 20–30 min | `candidates.md`, `shortlist.md` |
-| 4 | Write each case | Pre-fills the case, interview and key; interviews | Corrects the drafts, sets the decision time, approves the key | 15–25 min a case | 5 min a case | `cases/<ID>/` |
-| 5 | Freeze | Runs the cutoff; shows held records | Says whether any held record was known in time | 5 min a case | seconds | `admissions.json` |
-| 6 | Leak review | Runs the scan; drafts and explains each decision | Confirms the drafts or changes them | 2–5 min a case | seconds | `leaks.json` |
-| 7 | Package | Builds the payload, scans it and the question, writes a review page | | | seconds | `ask/`, `review.md` |
-| 8 | Bundle | Builds the upload; trims recordings to the decision time, drops chosen topics, scans metadata; checks it is complete | Exports non-MCAP recordings; blurs images that stay in; decides any metadata flag or waives a missing recording | 5–10 min a case | seconds | `bundle/`, `receipt.template.json` |
-| 9 | Approve | Shows the review page with the upload inventory | Reads it, approves by name | 5 min a case | seconds | `manifest.json` |
-| 10 | Ask Alloy | Nothing (it must not see this) | Runs `verify`, uploads, asks once, saves the reply, fills the receipt | 7–12 min a case, plus 10–20 min waiting | | `reply.md`, `receipt.json` |
-| 11 | Grade | Runs both graders | | | 2–5 min a case | `grades/` |
-| 12 | Rule and report | Builds the report; drafts rulings where graders agree | Fills disputed criteria, writes the reason and accepted action, confirms each ruling; decides what to share | 5 min a case, plus 15 min | seconds | `report.html`, `rulings.json`, `fde-brief.md` |
-| | **Total, five cases** | | | **4.5–7 hours** hands-on (275–415 min), plus **1–1.5 hours** waiting on Alloy (50–100 min) | **1.25–2.5 hours** (75–150 min) | |
+| 0 | Install *(once)* | Runs `doctor` | Installs, signs in, runs the demo | 10–20 min | 1 min | Plugin installed |
+| 1 | Survey and scope *(once)* | Maps where incidents live; drafts the scope and profile | Corrects the map; approves what may be read | 10–20 min (5 on a rerun) | 5–10 min | `sources.md`, `profile.json`, `scope.md` |
+| 2 | Collect *(once)* | Runs the git collector; reads other tools through MCP/CLI | Answers questions | 5 min | git: seconds (*measured*: 3 s); other tools: 15–60 min | `records.jsonl`, `recordings.jsonl` |
+| 3 | Find candidates *(once)* | Runs readiness; reads every candidate; drafts a shortlist | Picks one to start, up to about five | 15–20 min | script: under 1 s (*measured*); reading: 20–30 min | `candidates.md`, `shortlist.md` |
+| 4 | Write each case *(each case)* | Pre-fills the case, interview and key; interviews | Corrects the drafts, sets the decision time, approves the key | 15–25 min a case | 5 min a case | `cases/<ID>/` |
+| 5 | Freeze *(each case)* | Runs the cutoff; shows held records | Says whether any held record was known in time | 5 min a case | seconds | `admissions.json` |
+| 6 | Leak review *(each case)* | Runs the scan; drafts and explains each decision | Confirms the drafts or changes them | 2–5 min a case | seconds | `leaks.json` |
+| 7 | Package *(each case)* | Builds the payload, scans it and the question, writes a review page | | | seconds | `ask/`, `review.md` |
+| 8 | Bundle *(each case)* | Builds the upload; trims recordings to the decision time, drops chosen topics, scans metadata; checks it is complete | Exports non-MCAP recordings; blurs images that stay in; decides any metadata flag or waives a missing recording | 5–10 min a case | seconds | `bundle/`, `receipt.template.json` |
+| 9 | Approve *(each case)* | Shows the review page with the upload inventory | Reads it, approves by name | 5 min a case | seconds | `manifest.json` |
+| 10 | Ask Alloy *(each case)* | Nothing (it must not see this) | Runs `verify`, uploads, asks once, saves the reply, fills the receipt | 7–12 min a case, plus 10–20 min waiting | | `reply.md`, `receipt.json` |
+| 11 | Grade *(each case)* | Runs both graders | | | 2–5 min a case | `grades/` |
+| 12 | Rule and report *(each case)* | Builds the report; drafts rulings where graders agree | Fills disputed criteria, writes the reason and accepted action, confirms each ruling; decides what to share | 5 min a case, plus 15 min once | seconds | `report.html`, `rulings.json`, `fde-brief.md` |
+| | **One case, end to end** | | | **1.5–2.5 hours** (100–145 min), plus 10–20 min waiting on Alloy | **1–2 hours** (50–110 min) | |
+| | **Each further case** | | | **45–65 min**, plus 10–20 min waiting | about 10 min | |
+| | Five cases | | | 4.5–7 hours (275–415 min), plus 50–100 min waiting | 1.25–2.5 hours (75–150 min) | |
 
-**End to end, five cases:**
-- **Engineer:** about 1–1.5 hours once, plus about 45–65 minutes of hands-on work a case: **4.5–7 hours in all**, plus 1–1.5 hours waiting on Alloy's replies. An earlier version of this table counted that waiting as the engineer's time, and gave 5–8.5 hours; before the drafting and trimming steps it was 8–13.
-- **Agent:** about 1–2.5 hours, most of it collecting from Jira, Confluence and Slack and reading candidates.
-- **Elapsed:** 1.5–2 working days. The engineer's steps can be split across days, but each case's steps 4 to 10 go in order.
-- **Before Alloy is asked anything** (steps 0 to 9), the engineer spends about 3.5–5 hours. A team that only wants the readiness verdict stops after step 3: about an hour of the engineer's time.
-- **With fewer than five eligible incidents**, run one case end to end (about 2 hours of the engineer's time) as a pilot of the flow, not as a verdict on Alloy.
+**One case, end to end:**
+- **Engineer:** about 2 hours hands-on (1.5–2.5). About 1–1.5 hours of it is spent once: installing, approving the scope, answering questions about the sources and picking incidents. The case itself takes 45–65 minutes, and 15–25 of those go on correcting the drafted case and key.
+- **Waiting on Alloy:** 10–20 minutes, while the engineer can do other work.
+- **Agent:** 1–2 hours, most of it collecting from Jira, Confluence and Slack and reading candidates. With only git and GitHub, collecting takes seconds.
+- **Elapsed:** one working session, or two if the engineer splits setup from the case.
+
+**Each further case** adds 45–65 minutes of the engineer's time and 10–20 minutes of waiting, because setup is already done. Five cases come to 4.5–7 hours over 1.5–2 working days. The engineer's steps can be split across days, but each case's steps 4 to 10 go in order.
+
+**Smaller asks:**
+- **Readiness report only** (steps 0 to 3): about an hour of the engineer's time.
+- **With fewer than five eligible incidents:** the one case is a pilot of the flow, not a verdict on Alloy.
 
 **What the first pilots should measure**, to replace these estimates: the engineer's hands-on minutes per step and per case, the waiting time on Alloy, how many held records the engineer re-timed, how many drafted decisions they changed, how many recordings needed export or a waiver, and the credits per case. `python3 -m backtest status cases` shows where every case stands.
 
@@ -114,13 +146,13 @@ The script sorts candidates by pattern. A ticket is skipped only when all its la
 - rows to drop, each with a reason
 - cases where every recording ran uncommitted code, so Alloy can only be given the commit underneath it
 
-**You pick about five.** Prefer incidents that were hard to solve. Include one where "can't tell from this yet" was the honest answer at the time. Add any incident nobody wrote up.
+**Pick one to start**, and take it end to end so you see the whole flow. Then add more, up to about five. Prefer incidents that were hard to solve. Include one where "can't tell from this yet" was the honest answer at the time. Add any incident nobody wrote up.
 
-If fewer than five are eligible, stop here: the readiness report is your result, and it says what to start capturing.
+If fewer than five are eligible, the verdict reads "ready for a one-case pilot". Run that one case end to end as a pilot of the flow. The readiness report also says what to start capturing.
 
 ## 4. Write each case (agent drafts; engineer corrects and approves the key)
 
-About 15–25 minutes for each case. Doing all five in one sitting is quickest. The agent first pre-fills each case from the history:
+About 15–25 minutes for each case. If you're doing several, writing them in one sitting is quickest. The agent first pre-fills each case from the history:
 
 ```
 python3 -m backtest draft-case <row number from candidates.md> --readiness readiness/readiness.json \
@@ -283,19 +315,19 @@ The demo is marked `"synthetic": true` in its `case.json`, and every page it pro
 
 ## What was streamlined
 
-The engineer's time for five cases was estimated at 8–13 hours before these steps. With them it is about 4.5–7 hours hands-on, plus 1–1.5 hours waiting on Alloy. Both are estimates until teams time real runs.
+These steps cut about 35–50 minutes of the engineer's time from each case, and 5–15 minutes from setup. Before them, a case took about 80–115 minutes of the engineer's time; now it takes 45–65. All of these are estimates until teams time real runs.
 
-| Stage | Before | Now | Saves about |
+| Stage | Before | Now | Saves about, per case |
 | --- | --- | --- | --- |
-| 8. Trim and scrub recordings | By hand, per case | `bundle` trims to the decision time and drops chosen topics. Exporting to MCAP and blurring kept images stay manual | 1–1.5 hours |
-| 4. Interview and key | 12 questions answered from scratch | `draft-case` pre-fills the case, the interview and a draft key from the history; the engineer corrects them | 50 min |
-| 6. Leak review | Every flag decided one by one | Each flag comes with a drafted decision and reason; the engineer confirms in one pass | 15–50 min |
-| 12. Rulings | A ruling written for every case | Agreed criteria are pre-filled; the engineer fills only the disputed ones and confirms with `rule` | 25 min |
-| 9. Reading the payload | Every file of every case | `review.md`: one page per case, then only the files it raises a doubt about | 25 min |
-| 0–1. Setup | Find what's missing by trial | `doctor` checks tools and sign-ins; `sources.md` and `profile.json` carry over to the next run | 5–15 min, more on reruns |
+| 8. Trim and scrub recordings | By hand, per case | `bundle` trims to the decision time and drops chosen topics. Exporting to MCAP and blurring kept images stay manual | 12–18 min |
+| 4. Interview and key | 12 questions answered from scratch | `draft-case` pre-fills the case, the interview and a draft key from the history; the engineer corrects them | 10 min |
+| 6. Leak review | Every flag decided one by one | Each flag comes with a drafted decision and reason; the engineer confirms in one pass | 3–10 min |
+| 12. Rulings | A ruling written for every case | Agreed criteria are pre-filled; the engineer fills only the disputed ones and confirms with `rule` | 5 min |
+| 9. Reading the payload | Every file of every case | `review.md`: one page per case, then only the files it raises a doubt about | 5 min |
+| 0–1. Setup | Find what's missing by trial | `doctor` checks tools and sign-ins; `sources.md` and `profile.json` carry over to the next run | 5–15 min once, more on reruns |
 
 Not yet streamlined:
-- **Asking Alloy** (step 10, 7–12 minutes of hands-on work a case, plus 10–20 waiting) is the largest remaining step. Automating it needs Alloy's own interfaces, so it waits for week one at Alloy. It would save about half an hour over five cases, and make the receipt automatic.
+- **Asking Alloy** (step 10, 7–12 minutes of hands-on work a case, plus 10–20 waiting) is the largest remaining step. Automating it needs Alloy's own interfaces, so it waits for week one at Alloy. It would save about 5 minutes a case, and make the receipt automatic.
 - **Collecting** from Jira, Confluence and Slack still takes the agent 15–60 minutes. It costs the engineer nothing.
 
 Two steps should never be streamlined: the engineer approving each key, and asking Alloy from a session that has never seen the keys.
