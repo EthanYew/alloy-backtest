@@ -54,10 +54,13 @@ The package step refuses a payload that contains an answer phrase (unless a pers
 
 | File | Step | Contents |
 | --- | --- | --- |
+| `interview.md`, `key.draft.md` | draft-case | The twelve questions pre-filled from the history, and a draft key. Only `key.md` is used |
 | `admissions.json` | cutoff | Every record's status (`admitted`, `held`, `excluded`, `superseded`) and reason; recordings (`admitted`, `trim`, `excluded`, `missing`); the code revision |
-| `leaks.json` | leaks | Flags, each with a person's `decision` and `note` |
+| `leaks.json` | leaks | Flags, each with a `draft` and a person's `decision` and `note` |
 | `ask/`, `payload_map.json` | package | The payload, and which records went into each file |
+| `review.md` | package | One page to read before approving: what goes in, what was left out and why. Beside `ask/`, never in it |
 | `manifest.json` | approve | sha256 of every file, who approved, when |
 | `bundle/` | bundle | `sdk-upload/`, `documents.zip`, `code.txt`, `check.json` |
 | `grades/<grader>.json` | grade | Scores, reasons, outcome, `supports_claim` |
-| `rulings.json` | the engineer | Outcome and scores where graders disagree |
+| `rulings.draft.json` | report | Agreed criteria filled in, disputed ones empty with each grader's score |
+| `rulings.json` | the engineer, via `rule` | Outcome and scores, confirmed by name |

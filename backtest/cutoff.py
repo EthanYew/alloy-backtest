@@ -80,6 +80,11 @@ def code_revision(recs, case, code_map=None):
 
 def run(case_dir, records, recordings, code_map=None):
     case = read_json(case_dir / "case.json")
+    if not case["decision_time"].get("value"):
+        hint = f" (suggested: {case['decision_time']['suggested']})" if case["decision_time"].get("suggested") else ""
+        raise SystemExit(f"set decision_time.value in {case_dir / 'case.json'} first{hint}: the engineer chooses it")
+    if not (case_dir / "key.md").exists():
+        raise SystemExit(f"no key.md in {case_dir}: edit key.draft.md with the engineer and save it as key.md")
     out, recs = admit(records, recordings, case)
     code = code_revision(recs, case, code_map)
     count = {}

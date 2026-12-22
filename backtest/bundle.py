@@ -10,15 +10,18 @@ Alloy's documented rules (docs.usealloy.ai, storage SDK uploads and limits, chat
 - the SDK accepts only .mcap, .json and .yaml, and one unsupported file fails the whole upload
 - a sidecar describing a recording has 'metadata' in its name
 - a chat attachment is at most 250 MB and is kept 7 days
-Nothing here uploads anything.
+A recording that runs past the decision time is trimmed to it here, and topics matching --drop-topics (camera
+images, say) are left out of every recording, so nothing past the decision or outside what the team chose leaves.
+Each trimmed recording's sidecar says what was cut. Nothing here uploads anything.
 """
+import json
 import os
 import shutil
 import zipfile
 from pathlib import Path
 
-from . import package
-from .common import read_json, read_jsonl, write_json
+from . import mcapio, package
+from .common import read_json, read_jsonl, t, write_json
 
 SDK_TYPES = {".mcap", ".json", ".yaml"}
 CHAT_LIMIT = 250 * 1024 * 1024
@@ -31,7 +34,27 @@ def link(src, dst):
         shutil.copy2(src, dst)
 
 
-def build(case_dir, recordings_path):
+def place(x, sdk, end_ns=None, drop=None):
+    """Copy a recording and its sidecar into sdk-upload/, trimmed and filtered when asked."""
+    src = Path(x["path"])
+    if end_ns is None and not drop:
+        link(src, sdk / src.name)
+        done = None
+    else:
+        done = mcapio.trim(src, sdk / src.name, end_ns, drop)
+    if x.get("sidecar"):
+        side = Path(x["sidecar"])
+        if done is None:
+            link(side, sdk / side.name)
+        else:
+            meta = json.loads(side.read_text())
+            meta["backtest"] = dict(trimmed_to_ns=end_ns, dropped_topic_pattern=drop, **{k: v for k, v in done.items() if k != "method"},
+                                    method=done["method"])
+            (sdk / side.name).write_text(json.dumps(meta, indent=1))
+    return done
+
+
+def build(case_dir, recordings_path, drop=None):
     bad = package.verify(case_dir)
     if bad:
         raise SystemExit("not approved, or changed since approval:\n" + "\n".join(bad))
@@ -43,17 +66,28 @@ def build(case_dir, recordings_path):
     sdk = out / "sdk-upload"
     sdk.mkdir(parents=True)
     notes = []
+    case = read_json(case_dir / "case.json")
+    end_ns = int(t(case["decision_time"]["value"]).timestamp()) * 10**9
     for rid, d in adm["recordings"].items():
-        if d["status"] == "admitted":
-            x = by_id[rid]
-            link(x["path"], sdk / Path(x["path"]).name)
-            if x.get("sidecar"):
-                link(x["sidecar"], sdk / Path(x["sidecar"]).name)
-        elif d["status"] == "trim":
-            notes.append(f"{rid}: runs past the decision time. Trim it first, for example with the mcap CLI "
-                         f"(mcap filter --end-secs <decision time>), then add it. Left out of the bundle.")
-        else:
+        if d["status"] not in ("admitted", "trim"):
             notes.append(f"{rid}: {d['status']}, {d['reason']}")
+            continue
+        x = by_id[rid]
+        if not x.get("path"):
+            notes.append(f"{rid}: no file yet. Export it to MCAP, index it, and run bundle again. Left out of the bundle.")
+            continue
+        try:
+            done = place(x, sdk, end_ns if d["status"] == "trim" else None, drop)
+        except mcapio.Unsupported as e:
+            notes.append(f"{rid}: {e}. Left out of the bundle.")
+            continue
+        if done:
+            cut = []
+            if d["status"] == "trim":
+                cut.append("trimmed to the decision time")
+            if done.get("dropped_topics"):
+                cut.append("dropped " + ", ".join(done["dropped_topics"]))
+            notes.append(f"{rid}: {'; '.join(cut) or 'copied through the filter'} ({done['method']})")
     with zipfile.ZipFile(out / "documents.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted((case_dir / "ask").rglob("*")):
             if f.is_file() and f.name not in ("code.txt", "recordings.txt"):

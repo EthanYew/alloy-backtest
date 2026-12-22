@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "examples" / "demo"))
 
 import make_demo  # noqa: E402
 from backtest import bundle, citations, cutoff, grade, leaks, package, readiness, records, report  # noqa: E402
-from backtest.common import read_json, read_jsonl, write_json, write_jsonl  # noqa: E402
+from backtest.common import read_json, read_jsonl, t, write_json, write_jsonl  # noqa: E402
 
 FIX = ROOT / "tests" / "fixtures"
 RUBRIC = ROOT / "skills" / "backtest" / "reference" / "rubric.md"
@@ -170,8 +170,29 @@ class Bundle(Demo):
         self.packaged()
         res = bundle.build(self.case, self.dir / "recordings.jsonl")
         self.assertTrue(res["ok"], res["problems"])
-        self.assertEqual(res["sdk_files"], ["stack_1300.mcap", "stack_1300.metadata.json"])
-        self.assertTrue(any("stack_1510" in n for n in res["notes"]))
+        self.assertEqual(res["sdk_files"], ["stack_1300.mcap", "stack_1300.metadata.json", "stack_1510.mcap", "stack_1510.metadata.json"])
+        self.assertTrue(any("stack_1510: trimmed to the decision time" in n for n in res["notes"]))
+
+    def test_the_recording_past_the_decision_is_trimmed_to_it(self):
+        self.packaged()
+        bundle.build(self.case, self.dir / "recordings.jsonl")
+        sdk = self.case / "bundle" / "sdk-upload"
+        start, end = records.mcap_interval(sdk / "stack_1510.mcap")
+        self.assertEqual(end, t("2027-03-09T15:30:00-07:00"))
+        self.assertEqual(start, t("2027-03-09T15:10:00-07:00"))
+        meta = json.loads((sdk / "stack_1510.metadata.json").read_text())
+        self.assertEqual(meta["commit"], "abc1234")
+        self.assertEqual(meta["backtest"]["messages"], 42)  # 15:10 to 15:30, two topics, once a minute
+        original = self.dir / "recordings" / "stack_1510" / "stack_1510.mcap"
+        self.assertEqual(records.mcap_interval(original)[1], t("2027-03-09T15:50:00-07:00"))  # the source is untouched
+
+    def test_dropped_topics_leave_every_recording(self):
+        self.packaged()
+        res = bundle.build(self.case, self.dir / "recordings.jsonl", drop="camera")
+        self.assertTrue(res["ok"], res["problems"])
+        meta = json.loads((self.case / "bundle" / "sdk-upload" / "stack_1300.metadata.json").read_text())
+        self.assertEqual(meta["backtest"]["dropped_topics"], ["/wrist_camera/image"])
+        self.assertEqual(meta["backtest"]["messages"], 21)
 
     def test_planted_bad_file_fails_the_check(self):
         self.packaged()

@@ -10,10 +10,12 @@ writes OUT_DIR/records.jsonl, OUT_DIR/recordings/, OUT_DIR/recordings.jsonl and 
 Each record tests one rule of the cutoff; the comment beside it says which.
 """
 import json
-import struct
 import sys
 import datetime as dt
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from backtest import mcapio  # noqa: E402
 
 TZ = "-07:00"
 DAY = lambda d: (f"{d}T00:00:00{TZ}", f"{d}T23:59:59{TZ}")
@@ -121,15 +123,14 @@ Most likely the suction cup is worn or the vacuum line leaks. Swap the cup first
 
 
 def mcap(path, start, end):
-    """A minimal MCAP file: magic, a summary with one statistics record, a footer, magic. No messages."""
-    ns = lambda s: int(dt.datetime.fromisoformat(s).timestamp() * 1e9)
-    magic = b"\x89MCAP0\r\n"
-    head = b"\x01" + struct.pack("<Q", 8) + struct.pack("<I", 0) + struct.pack("<I", 0)
-    stats = struct.pack("<QHIIIIQQ", 0, 0, 0, 0, 0, 0, ns(start), ns(end)) + struct.pack("<I", 0)
-    summary_start = len(magic) + len(head)
-    body = magic + head + b"\x0B" + struct.pack("<Q", len(stats)) + stats
-    footer = b"\x02" + struct.pack("<Q", 20) + struct.pack("<QQI", summary_start, 0, 0)
-    path.write_bytes(body + footer + magic)
+    """A small MCAP file: a vacuum reading and a stand-in camera frame once a minute, from start to end."""
+    ns = lambda s: int(dt.datetime.fromisoformat(s).timestamp()) * 10**9
+    lo, hi = ns(start), ns(end)
+    msgs = []
+    for i, when in enumerate(range(lo, hi + 1, 60 * 10**9)):
+        msgs.append(("/vacuum", when, json.dumps({"kpa": -60 + (i % 5 == 4) * 25}).encode()))
+        msgs.append(("/wrist_camera/image", when, b"frame"))
+    mcapio.write(path, lo, msgs, ["/vacuum", "/wrist_camera/image"])
 
 
 def main(out):

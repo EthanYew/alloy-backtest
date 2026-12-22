@@ -21,9 +21,12 @@ You are the authoring context. Never paste a key, a cause or a fix into Alloy, a
 
 ## Stops for a person
 
-Stop and wait for the team at each **STOP**. Don't fill in their decisions yourself, even as a draft, unless they ask you to; then label every drafted decision "drafted by the agent; confirm before use".
+Stop and wait for the team at each **STOP**. Some steps draft a decision for the engineer: a case's answers and key (`draft-case`), each leak flag's decision, and rulings where graders agree. A draft never counts until a person confirms it, and the scripts refuse to run on one: an unset decision time, a `key.draft.md` not yet saved as `key.md`, a draft note left in `question.md`, an undecided leak flag, or a ruling not confirmed with `rule`. Never confirm a draft yourself. Don't make any other decision for the team unless they ask you to; then label it "drafted by the agent; confirm before use".
 
 ## Steps
+
+### 0. Check the setup
+`python3 -m backtest doctor` checks Python, git, `gh`, the Jira, Confluence and Slack MCP servers, the `mcap` CLI and the graders, and prints a fix for each gap. Lowercase "missing" lines matter only for sources the team uses.
 
 ### 1. Survey and scope (STOP)
 Every team keeps its history differently. Before collecting anything, find out where this team's incidents live, and don't assume a layout. Look at what's connected and ask the engineer:
@@ -90,12 +93,19 @@ Show the team the shortlist, `candidates.md` and the verdict. If most eligible i
 The team picks about five cases, swaps any out, and adds incidents nobody wrote up. Prefer incidents that were hard to solve, and include one where "can't tell yet" was the honest answer at the time.
 
 ### 4. Each case: record and key (STOP)
-Interview the engineer who worked the incident (`reference/interview.md`). Write `cases/<ID>/`:
+Pre-fill each chosen case first:
+
+```
+python3 -m backtest draft-case <row number or ref> --readiness readiness/readiness.json \
+  --records records.jsonl --recordings recordings.jsonl --out cases/<ID> --profile profile.json
+```
+
+It writes `case.json` (the decision time left empty, with a suggestion), `question.md` (the first report as written), `interview.md` (the twelve questions, each with what the history says and where) and `key.draft.md`. Its drafts are often wrong about what was known when, and its expected sources and answer phrases are word-matching guesses. Then interview the engineer who worked the incident (`reference/interview.md`), going through `interview.md` together; doing all the cases in one sitting is quickest. Correct the files so that `cases/<ID>/` holds:
 - `case.json`: reported time, decision time (with precision and basis), recordings, whether "inconclusive" is right
 - `question.md`: the question as first asked, in the asker's words. No later knowledge.
 - `key.md`: Cause, Evidence available at the decision time, Fix or next step, Limits, Acceptable conclusions, Expected sources, Answer phrases (regular expressions in backticks)
 
-The engineer approves the key. The key never leaves the authoring and grading contexts.
+The engineer approves the key by saving the corrected `key.draft.md` as `key.md`, and sets the decision time. The key never leaves the authoring and grading contexts.
 
 ### 5. Cut off at the decision time
 `python3 -m backtest cutoff cases/<ID> --records records.jsonl --recordings recordings.jsonl [--code-map code_map.json]`
@@ -107,18 +117,18 @@ Recordings that run past the decision time are marked `trim`. The code revision 
 ### 6. Review leak flags (STOP)
 `python3 -m backtest leaks cases/<ID> --records records.jsonl`
 
-Every flag in `leaks.json` needs a person's `decision`: `keep` (valid knowledge at the time, such as an older ticket on the same fault) or `exclude` (it gives the answer away). Add a `note` with the reason. The scan is an aid; it never decides.
+Every flag in `leaks.json` needs a person's `decision`: `keep` (valid knowledge at the time, such as an older ticket on the same fault) or `exclude` (it gives the answer away). Each flag comes with a `draft` decision and its reason. Walk the engineer through the drafts, then they confirm them in one pass with `--accept-drafts --by "<their name>"` (or only one kind: `--accept-drafts keep`), or set any decision by hand with a `note`. The scan is an aid; it never decides.
 
 ### 7. Package and approve (STOP)
 `python3 -m backtest package cases/<ID> --records records.jsonl`
-builds `ask/` from the allowlist and refuses it if key material is found.
+builds `ask/` from the allowlist and refuses it if key material is found. It also writes `review.md` beside `ask/`, not in it: the question, what goes in, what was left out and why, the leak decisions, and the recordings and code.
 
-The engineer reads `ask/` and approves it: `python3 -m backtest approve cases/<ID> --by "<their name>"`. Then `python3 -m backtest verify cases/<ID>` must pass. Any later edit fails verification until it is approved again.
+The engineer reads `review.md`, opens any evidence file it raises a doubt about, and approves: `python3 -m backtest approve cases/<ID> --by "<their name>"`. Then `python3 -m backtest verify cases/<ID>` must pass. Any later edit fails verification until it is approved again.
 
 ### 8. Bundle for Alloy
-`python3 -m backtest bundle cases/<ID> --recordings recordings.jsonl`
+`python3 -m backtest bundle cases/<ID> --recordings recordings.jsonl [--drop-topics 'camera|image']`
 
-`bundle/sdk-upload/` holds recordings and their metadata sidecars, checked against the storage SDK's rules. `bundle/documents.zip` holds the approved question and evidence for a chat attachment (at most 250 MB, kept 7 days). `bundle/code.txt` names the revision to pin. Trim any `trim` recording before adding it.
+`bundle/sdk-upload/` holds recordings and their metadata sidecars, checked against the storage SDK's rules. A recording marked `trim` is cut to the decision time here, and `--drop-topics` leaves matching topics out of every recording; each changed sidecar records what was cut. Source files are never changed. Uncompressed MCAP is handled by the standard library; compressed chunks need the `mcap` CLI. Recordings that aren't MCAP yet must be exported first. Blurring faces in images that stay in is still manual. `bundle/documents.zip` holds the approved question and evidence for a chat attachment (at most 250 MB, kept 7 days). `bundle/code.txt` names the revision to pin.
 
 ### 9. Ask, in the asking context
 Hand the bundle to the person who will ask, or to a fresh session that sees only the bundle. They ask once, save Alloy's whole reply to `cases/<ID>/reply.md`, and note the time, the surface and the credits used in `cases/<ID>/receipt.md`. Asking is outside this prototype.
@@ -127,6 +137,6 @@ Hand the bundle to the person who will ask, or to a fresh session that sees only
 `python3 -m backtest grade cases/<ID> --graders graders/graders.toml --rubric skills/backtest/reference/rubric.md`
 `python3 -m backtest report cases --records records.jsonl`
 
-Open `cases/report.html` with the engineer. Graders' scores sit beside each other; where they disagree, the engineer rules in `cases/<ID>/rulings.json` (`{"by": "...", "outcome": "useful" | "wrong" | "rightly_inconclusive", "scores": {...}}`). The headline appears only once an engineer has ruled. Blocked and unscorable cases are states, not zeros (`case.json` `status`).
+Open `cases/report.html` with the engineer. Graders' scores sit beside each other. The report step also writes `cases/<ID>/rulings.draft.json`: criteria where every grader agrees are filled in, and disputed ones are empty, with each grader's score and reason beside them. The engineer fills the gaps, checks the rest, and confirms: `python3 -m backtest rule cases/<ID> --by "<their name>"`. That refuses while anything is empty, and writes `rulings.json`. The headline appears only once an engineer has ruled. Blocked and unscorable cases are states, not zeros (`case.json` `status`).
 
 `cases/fde-brief.md` is a one-page summary for an Alloy FDE, if the team chooses to share it.

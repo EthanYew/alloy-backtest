@@ -41,6 +41,8 @@ def render(records, adm, drop):
 
 
 def build(case_dir, records):
+    if "drafted by the agent" in (case_dir / "question.md").read_text():
+        raise SystemExit(f"{case_dir / 'question.md'} is still the agent's draft: cut it to the asker's words and remove the draft note")
     if leaks.undecided(case_dir):
         raise SystemExit(f"{len(leaks.undecided(case_dir))} leak flags still need a decision in {case_dir / 'leaks.json'}")
     adm = read_json(case_dir / "admissions.json")
@@ -115,3 +117,44 @@ def verify(case_dir):
     bad = [f"changed since approval: {n}" for n in saved["files"] if now.get(n) != saved["files"][n]]
     bad += [f"added since approval: {n}" for n in now if n not in saved["files"]]
     return bad
+
+
+def review(case_dir, records):
+    """review.md: one page to read before approving. It sits beside ask/, not in it, because it names what was held
+    back and why, which the asking side mustn't see."""
+    adm = read_json(case_dir / "admissions.json")
+    pmap = read_json(case_dir / "payload_map.json", {})
+    by_id = {r["id"]: r for r in records}
+    flags = read_json(case_dir / "leaks.json", {"flags": []})["flags"]
+    q = (case_dir / "ask" / "question.md").read_text().strip()
+    out = [f"# Review before approving: {case_dir.name}", "", "Read this page, then open any file it points to. "
+           "It is not part of the payload.", "", "## The question Alloy will get", "", "> " + q.replace("\n", "\n> "), "",
+           "## What goes in", "", "| File | Records | Newest record |", "| --- | --- | --- |"]
+    for name, ids in sorted(pmap.items()):
+        newest = max((by_id[i]["latest"] for i in ids if i in by_id), default="?")
+        out.append(f"| evidence/{name} | {len(ids)} | {newest[:16]} |")
+    groups = collections.defaultdict(list)
+    for rid, d in adm["records"].items():
+        if d["status"] != "admitted":
+            groups[d["status"]].append((rid, d))
+    out += ["", f"## Left out: {sum(len(v) for v in groups.values())} records", ""]
+    out.append("Check the held ones: if you knew one before the decision time, correct its time and run the cutoff again.")
+    for status in ("held", "superseded", "excluded"):
+        rows = groups.get(status, [])
+        if not rows:
+            continue
+        out += ["", f"**{status.capitalize()}** ({len(rows)})", ""]
+        shown = rows if status == "held" else rows[:10]
+        out += [f"- {d.get('ref') or rid}: {d['title'][:70]} ({d['reason'][:120]})" for rid, d in shown]
+        if len(rows) > len(shown):
+            out.append(f"- and {len(rows) - len(shown)} more, all in admissions.json")
+    out += ["", "## Leak decisions", ""]
+    if flags:
+        out += ["| Record | Why flagged | Decision | Note | Context |", "| --- | --- | --- | --- | --- |"]
+        out += [f"| {f['record']} | {f['why']} | {f.get('decision')} | {f.get('note', '')} | {f['context'][:100]} |" for f in flags]
+    else:
+        out.append("No flags.")
+    out += ["", "## Recordings and code", ""]
+    out += [f"- {rid}: {d['status']} ({d['reason']})" for rid, d in adm["recordings"].items()] or ["- none"]
+    out += [f"- code: {k}: {v}" for k, v in adm["code"].items() if k != "all"]
+    (case_dir / "review.md").write_text("\n".join(out) + "\n")

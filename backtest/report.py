@@ -4,7 +4,7 @@ import html
 from pathlib import Path
 
 from . import citations
-from .common import read_json, read_jsonl
+from .common import read_json, read_jsonl, write_json
 from .grade import MAX
 
 STATES = ["useful", "wrong", "rightly_inconclusive", "blocked", "unscorable"]
@@ -130,3 +130,47 @@ def brief(run_dir, rows):
         lines.append(f"| {r['case']['case']} | {r['state']} | {', '.join(sorted(set(low))) or '-'} |")
     lines += ["", "No incident text is in this brief: share it, or the report, only if the team chooses."]
     (Path(run_dir) / "fde-brief.md").write_text("\n".join(lines) + "\n")
+
+
+def draft_rulings(run_dir):
+    """rulings.draft.json for each graded case with no ruling: criteria where every grader agrees are filled in,
+    disputed ones are left empty with each grader's score beside them. The engineer fills the gaps, checks the rest,
+    and confirms with rule()."""
+    made = []
+    for case_json in sorted(Path(run_dir).glob("*/case.json")):
+        d = case_json.parent
+        grades = [read_json(p) for p in sorted((d / "grades").glob("*.json"))] if (d / "grades").exists() else []
+        names = [p.stem for p in sorted((d / "grades").glob("*.json"))] if grades else []
+        ok = [(n, g) for n, g in zip(names, grades) if g.get("ok")]
+        ruling = read_json(d / "rulings.json")
+        if not ok or (ruling and ruling.get("outcome")):
+            continue
+        scores, disputed = {}, {}
+        for c in CRIT:
+            vals = {n: g["scores"].get(c, 0) for n, g in ok}
+            if len(set(vals.values())) == 1:
+                scores[c] = next(iter(vals.values()))
+            else:
+                scores[c] = None
+                disputed[c] = {n: dict(score=v, reason=g.get("reasons", {}).get(c, "")) for (n, g), v in zip(ok, vals.values())}
+        outcomes = {n: g["outcome"] for n, g in ok}
+        agreed = len(set(outcomes.values())) == 1 and len(ok) > 1
+        draft = dict(drafted_by="agent", note="Criteria where all graders agree are filled in. Fill every null, check the rest, then confirm with: backtest rule CASE --by NAME",
+                     outcome=next(iter(outcomes.values())) if agreed else None, scores=scores, disputed=disputed,
+                     outcome_by_grader=outcomes, single_grader=len(ok) == 1)
+        write_json(d / "rulings.draft.json", draft)
+        made.append((d.name, len(disputed), agreed))
+    return made
+
+
+def rule(case_dir, by):
+    """Confirm a draft ruling as the engineer's own. Refuses while anything is still empty."""
+    draft = read_json(case_dir / "rulings.draft.json")
+    if not draft:
+        raise SystemExit(f"no rulings.draft.json in {case_dir}: run report first, or write rulings.json by hand")
+    gaps = [c for c, v in draft["scores"].items() if v is None] + ([] if draft.get("outcome") else ["outcome"])
+    if gaps:
+        raise SystemExit(f"fill these in {case_dir / 'rulings.draft.json'} first: {', '.join(gaps)}")
+    write_json(case_dir / "rulings.json", dict(by=by, outcome=draft["outcome"], scores=draft["scores"], confirmed_from_draft=True,
+                                                disputed_were=sorted(draft["disputed"])))
+    return draft["outcome"]

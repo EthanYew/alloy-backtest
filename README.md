@@ -16,23 +16,26 @@ python3 -m backtest check $D/records.jsonl --recordings $D/recordings.jsonl
 python3 -m backtest readiness $D/records.jsonl --recordings $D/recordings.jsonl --out $D/readiness
 python3 -m backtest cutoff $C --records $D/records.jsonl --recordings $D/recordings.jsonl
 python3 -m backtest leaks $C --records $D/records.jsonl
-# Open $C/leaks.json and set each flag's "decision" to "keep" or "exclude", with a note.
+# Read each flag's drafted decision in $C/leaks.json, change any you disagree with, then confirm the rest:
+python3 -m backtest leaks $C --records $D/records.jsonl --accept-drafts --by "your name"
 python3 -m backtest package $C --records $D/records.jsonl
 python3 -m backtest approve $C --by "your name"
-python3 -m backtest bundle $C --recordings $D/recordings.jsonl
+python3 -m backtest bundle $C --recordings $D/recordings.jsonl --drop-topics camera
 python3 -m backtest grade $C --graders tests/fixtures/graders.toml --rubric skills/backtest/reference/rubric.md
 python3 -m backtest report $D/cases --records $D/records.jsonl
+# Fill any empty criteria in $C/rulings.draft.json, then:
+python3 -m backtest rule $C --by "your name"
 ```
 
 Then open `demo-run/cases/report.html`. The demo's grader is a stub that calls no model. Tests: `python3 -m unittest discover tests`.
 
-What to look for: the incident's own ticket is **held** (only its date is known, so its order on the day is unknown); the Slack post with a timestamp is admitted; the page is rolled back to the version current at the time; the postmortem and the fix are excluded; the older ticket on the same fault stays in; and one recording is marked to trim because it runs past the decision.
+What to look for: the incident's own ticket is **held** (only its date is known, so its order on the day is unknown); the Slack post with a timestamp is admitted; the page is rolled back to the version current at the time; the postmortem and the fix are excluded; the older ticket on the same fault stays in; and the recording that runs past the decision is trimmed to it in the bundle, with the camera topic dropped from both. `review.md` in the case folder is the one page to read before approving.
 
 ## Use it on your own team
 
-Follow `RUNBOOK.md`: it says, step by step, what the agent does and what the engineer decides, from install to graded results, with time estimates for each step. For five cases, expect 8–13 hours of an engineer's time over 2–3 days, or about an hour for the readiness verdict alone.
+Follow `RUNBOOK.md`: it says, step by step, what the agent does and what the engineer decides, from install to graded results, with time estimates for each step. For five cases, expect about 5–8.5 hours of an engineer's time over 1.5–2 days, or about an hour for the readiness verdict alone. Start with `python3 -m backtest doctor`.
 
-Install it as a Claude Code plugin (`/plugin marketplace add <this repo>`, then `/plugin install alloy-backtest`), or point your agent at `skills/backtest/SKILL.md`. Your agent reads Jira, Confluence, Slack and GitHub through the MCP servers or CLIs you already use, writes `records.jsonl`, and runs the steps. It stops for a person at scope, case choice, keys, leak decisions, approval and rulings.
+Install it as a Claude Code plugin (`/plugin marketplace add EthanYew/alloy-backtest`, then `/plugin install alloy-backtest`), or point your agent at `skills/backtest/SKILL.md`. Your agent reads Jira, Confluence, Slack and GitHub through the MCP servers or CLIs you already use, writes `records.jsonl`, and runs the steps. It stops for a person at scope, case choice, keys, leak decisions, approval and rulings.
 
 If your history is thin, the readiness report is the result: it says which incidents are eligible and what to start capturing.
 
@@ -47,11 +50,12 @@ Requires Python 3.11+, standard library only.
 | Collecting from Jira, Confluence, Slack | Your agent, through your own MCP servers, following `reference/collecting.md`. Not scripted |
 | Recordings | MCAP files with a `*metadata*.json` sidecar; start and end are read from the file, the code revision from the sidecar |
 | Discovery and readiness | Scripted: general patterns plus the team's profile, and fix links from commits and PRs that name a ticket. Then the agent reads every candidate and drafts a shortlist; a person picks the cases |
-| Cutoff, leak flags, package, approval, bundle check | Scripted, with a person deciding each flag and approving each payload |
-| Trimming a recording to the decision time | Manual (for example with the `mcap` CLI); the bundle leaves it out until then |
+| Drafting each case | Scripted: `draft-case` pre-fills the case, the interview and a draft key from the history. An engineer corrects them; nothing runs on a draft |
+| Cutoff, leak flags, package, approval, bundle check | Scripted. Each leak flag comes with a drafted decision, and each payload with a one-page `review.md`; a person confirms the flags and approves the payload |
+| Trimming recordings and dropping topics | Scripted in `bundle`: cut to the decision time, chosen topics (such as camera images) dropped, source files untouched. Compressed MCAP needs the `mcap` CLI. Exporting to MCAP and blurring kept images are manual |
 | Uploading and asking Alloy | Manual, by a person, outside this tool |
 | Grading | Commands in `graders/graders.toml`; the example runs Claude Code and Codex CLI, each under your own account |
-| Rulings | An engineer, in `rulings.json`. No headline until someone rules |
+| Rulings | Drafted where graders agree; an engineer fills the disputed criteria and confirms with `rule`. No headline until someone rules |
 
 Not collected: ClickHouse rows, Grafana dashboards.
 
