@@ -34,7 +34,20 @@ Agree, in writing, in `scope.md`:
 See `reference/trust-and-privacy.md`.
 
 ### 2. Collect
-Read each tool through the MCP servers or CLIs the team already has. Write one JSON object per line to `records.jsonl`, following `reference/case-schema.md`. `reference/collecting.md` lists what to fetch from Jira, Confluence, Slack and GitHub, and which time to trust for each.
+**A git repository** (commits, tracked docs, pull requests, notes kept outside git) is collected by a script:
+
+```
+python3 -m backtest collect-git REPO --out git.jsonl --offset=+02:00 \
+  --docs 'docs/*.md' README.md --prs --notes docs/retrospectives --sections docs/incident_notes.md
+```
+
+`--docs` collects every version of those files. `--prs` needs `gh` signed in. `--notes` takes folders git doesn't
+track (each file becomes an incident candidate, spanning the date in its name to its last change). `--sections` splits
+a long running log of fixes into one incident candidate per `## ` section. Ask the team which of their docs is that log.
+
+**Other tools:** read each one through the MCP servers or CLIs the team already has. Write one JSON object per line to its own file, following `reference/case-schema.md`. `reference/collecting.md` lists what to fetch from Jira, Confluence, Slack and GitHub, and which time to trust for each.
+
+Then join them: `cat git.jsonl jira.jsonl ... > records.jsonl`.
 
 Rules that matter most:
 - Every time has an offset. A record known only to the day gets `earliest` at 00:00:00 and `latest` at 23:59:59. Never invent a minute.
@@ -43,12 +56,18 @@ Rules that matter most:
 
 Index recordings: `python3 -m backtest index RECORDINGS_DIR --offset=+02:00 --out recordings.jsonl`. It expects `NAME/NAME.mcap` with a `*metadata*.json` sidecar, and reads the code revision from the sidecar's `commit`.
 
+If the team's recordings aren't MCAP yet, discovery still works from a `recordings.jsonl` you write from their own session logs (`id`, `start`, `end` with offsets, `commit`; `path` empty). Only the cases they choose need exporting to MCAP, before step 8.
+
 Check: `python3 -m backtest check records.jsonl --recordings recordings.jsonl`. Fix every PROBLEM. Show the team the NOTE lines: they say what wasn't collected.
 
 ### 3. Readiness and candidates (STOP)
 `python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/`
 
-Show the team `readiness/candidates.md` and the verdict. Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. If fewer than five are eligible, the readiness report is the result: tell the team what to start capturing, and stop.
+Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. If fewer than five are eligible, the readiness report is the result: tell the team what to start capturing, and stop.
+
+**Then read every candidate yourself, eligible or not**, before showing the team. The patterns are a first sort: they pass progress reviews and plans, miss short notes about real faults, and sometimes join two incidents from the same day. Write `readiness/shortlist.md`: the incidents (a fault, a cause found later, a fix), the rows to split, and the rows to drop, each with a one-line reason. Label it "drafted by the agent".
+
+Show the team the shortlist, `candidates.md` and the verdict. If most eligible incidents ran uncommitted code (marked in the warnings), say so: Alloy would see the commit under the changes, not the code that ran.
 
 The team picks about five cases, swaps any out, and adds incidents nobody wrote up. Prefer incidents that were hard to solve, and include one where "can't tell yet" was the honest answer at the time.
 

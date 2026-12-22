@@ -10,11 +10,12 @@ import re
 from .common import bullets, read_json, section
 
 TICKET = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
+PR = re.compile(r"(?:\bPR\s*)?#(\d+)\b")
 
 
 def named(reply, records):
     """Tickets by key, and pages by title, that the reply names."""
-    refs = {m.group(0) for m in TICKET.finditer(reply)}
+    refs = {m.group(0) for m in TICKET.finditer(reply)} | {f"PR-{m.group(1)}" for m in PR.finditer(reply)}
     low = reply.lower()
     titles = {r["title"] for r in records if r["kind"] == "page" and len(r["title"]) > 12 and r["title"].lower() in low}
     return sorted(refs), sorted(titles)

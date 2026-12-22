@@ -1,5 +1,8 @@
 """python3 -m backtest <step> ...   Each step reads and writes plain files; run them in order.
 
+  collect-git REPO --out R [--branch main] [--docs GLOB ...] [--prs] [--notes DIR ...] [--sections DOC ...]
+                                                 --offset=+02:00
+                                                 history from git (and gh, and notes outside git)
   check      RECORDS [--recordings R]           validate collected records, note gaps
   index      FOLDER --offset=+02:00 --out R      index recordings (.mcap + *metadata*.json);
                                                  write a negative offset as --offset=-07:00
@@ -18,13 +21,18 @@ import json
 import sys
 from pathlib import Path
 
-from . import bundle, cutoff, grade, leaks, package, readiness, records, report
+from . import bundle, collect_git, cutoff, grade, leaks, package, readiness, records, report
 from .common import read_json, read_jsonl, write_json, write_jsonl
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="backtest", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="step", required=True)
+    a = sub.add_parser("collect-git"); a.add_argument("repo"); a.add_argument("--out", required=True)
+    a.add_argument("--branch", default="main"); a.add_argument("--docs", nargs="*", default=[])
+    a.add_argument("--prs", action="store_true"); a.add_argument("--notes", nargs="*", default=[])
+    a.add_argument("--sections", nargs="*", default=[])
+    a.add_argument("--offset", required=True)
     a = sub.add_parser("check"); a.add_argument("records"); a.add_argument("--recordings")
     a = sub.add_parser("index"); a.add_argument("folder"); a.add_argument("--offset", required=True); a.add_argument("--out", required=True)
     a = sub.add_parser("readiness"); a.add_argument("records"); a.add_argument("--recordings", required=True); a.add_argument("--out", required=True)
@@ -40,6 +48,14 @@ def main(argv=None):
     x = ap.parse_args(argv)
     case = Path(x.case) if hasattr(x, "case") else None
 
+    if x.step == "collect-git":
+        rows = collect_git.collect(x.repo, x.branch, x.docs, x.prs, x.notes, x.offset, x.sections)
+        write_jsonl(x.out, rows)
+        by = {}
+        for r in rows:
+            by[r["kind"]] = by.get(r["kind"], 0) + 1
+        print(f"{len(rows)} records:", ", ".join(f"{n} {k}" for k, n in sorted(by.items())))
+        return 0
     if x.step == "check":
         return records.main(x)
     if x.step == "index":

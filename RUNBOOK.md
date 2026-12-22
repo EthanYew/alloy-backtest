@@ -1,0 +1,226 @@
+# Runbook: from install to graded results
+
+For a robotics team running Backtest on its own history with its own coding agent. Two people are involved:
+
+- **The agent**: Claude Code (or another agent) with this plugin, signed in to the team's tools.
+- **The engineer**: someone who worked the incidents. They make every decision the agent drafts.
+
+The agent never decides for the engineer. Where the table says "Engineer", the agent stops and waits.
+
+## At a glance
+
+| # | Step | Agent | Engineer | Output |
+| --- | --- | --- | --- | --- |
+| 0 | Install | | Installs the plugin, checks prerequisites | Plugin installed |
+| 1 | Scope | Drafts the scope | Approves what may be read and who sees what | `scope.md` |
+| 2 | Collect | Runs the git collector; reads other tools through MCP/CLI | Signs in to tools; answers "which doc is your fix log?" | `records.jsonl`, `recordings.jsonl` |
+| 3 | Find candidates | Runs readiness; reads every candidate; drafts a shortlist | Picks about five cases | `candidates.md`, `shortlist.md` |
+| 4 | Write each case | Interviews, drafts `case.json`, `question.md`, `key.md` | Answers, corrects, approves the key | `cases/<ID>/` |
+| 5 | Freeze | Runs the cutoff; shows held records | Says whether any held record was known in time | `admissions.json` |
+| 6 | Leak review | Runs the scan; explains each flag | Decides keep or exclude for every flag | `leaks.json` |
+| 7 | Package | Builds the payload | Reads it, approves it by name | `ask/`, `manifest.json` |
+| 8 | Bundle | Builds and checks the upload | Trims and scrubs recordings if flagged | `bundle/` |
+| 9 | Ask Alloy | Nothing (it must not see this) | Uploads, asks once, saves the reply | `reply.md`, `receipt.md` |
+| 10 | Grade | Runs both graders | | `grades/` |
+| 11 | Rule and report | Builds the report | Rules on every case; decides what to share | `report.html`, `rulings.json`, `fde-brief.md` |
+
+## 0. Install (engineer, about 10 minutes)
+
+- Claude Code, and Python 3.11 or newer.
+- The plugin: in Claude Code, `/plugin marketplace add <this repo's GitHub path>`, then `/plugin install alloy-backtest`. Or clone the repo and point the agent at `skills/backtest/SKILL.md`.
+- Optional, by source:
+  - `gh` signed in, for pull requests.
+  - Atlassian and Slack MCP servers signed in, for Jira, Confluence and Slack.
+- Graders: `claude` and `codex` CLIs signed in, or edit `graders/graders.toml` to use others. **Each grader's provider will see your answer keys.**
+- Make a working folder outside your code repo, such as `~/backtest-runs/<team>/`. Everything Backtest writes goes there. Don't commit it to a public repo: it holds your history and your keys.
+- Dry run first: `python3 examples/demo/make_demo.py demo-run` and the commands in the README. It needs no accounts.
+
+Then tell the agent: "Run a backtest on our history with the backtest skill."
+
+## 1. Scope (engineer approves)
+
+The agent drafts `scope.md`, and you correct it:
+
+- **Sources:** which repos, docs, folders, projects, spaces and channels, and the date range.
+- **Recordings:** where the session recordings live.
+- **Timezone:** your UTC offset. Check daylight saving: it changes the offset partway through a year.
+- **Who sees what:**
+  - the agent sees everything in scope
+  - graders see the keys
+  - Alloy sees only what you approve in step 7
+
+## 2. Collect (agent; engineer answers questions)
+
+**Git** is one command. It only reads: it changes nothing in your repo.
+
+```
+python3 -m backtest collect-git ~/code/robot --out git.jsonl --offset=+02:00 \
+  --docs 'docs/*.md' README.md --prs --notes docs/retrospectives --sections docs/incident_notes.md
+```
+
+| Flag | Collects |
+| --- | --- |
+| `--docs` | Every version of those files |
+| `--prs` | Pull requests, through `gh` |
+| `--notes` | Folders git doesn't track, such as gitignored retrospectives |
+| `--sections` | One incident candidate per `## ` section of your running log of fixes |
+
+The agent asks which doc that log is.
+
+**Jira, Confluence, Slack:** the agent reads them through your MCP servers, following `skills/backtest/reference/collecting.md`, and writes one file per source. Then it joins them: `cat git.jsonl jira.jsonl > records.jsonl`.
+
+**Recordings:**
+- **If they're MCAP**, with a `*metadata*.json` sidecar that holds the `commit`: `python3 -m backtest index <folder> --offset=+02:00 --out recordings.jsonl`.
+- **If they aren't MCAP yet**, the agent writes `recordings.jsonl` from your own session logs: `id`, `start`, `end` (with offsets) and `commit`. That's enough for discovery. Only the chosen cases get exported, before step 8.
+
+**Check:** `python3 -m backtest check records.jsonl --recordings recordings.jsonl`. The agent fixes every PROBLEM and shows you the NOTE lines, which say what wasn't collected.
+
+## 3. Find candidates (agent drafts; engineer picks)
+
+`python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/`
+
+The script sorts candidates by pattern. **The agent then reads every candidate**, eligible or not, and writes `readiness/shortlist.md`. The patterns pass progress reviews and miss short notes about real faults, so this reading matters. The shortlist marks:
+
+- the incidents: a fault, a cause found later, and a fix
+- rows the script merged that need splitting
+- rows to drop, each with a reason
+- cases where every recording ran uncommitted code, so Alloy can only be given the commit underneath it
+
+**You pick about five.** Prefer incidents that were hard to solve. Include one where "can't tell from this yet" was the honest answer at the time. Add any incident nobody wrote up.
+
+If fewer than five are eligible, stop here: the readiness report is your result, and it says what to start capturing.
+
+## 4. Write each case (agent interviews; engineer approves the key)
+
+About 15 minutes for each case. The agent asks the 12 questions in `skills/backtest/reference/interview.md` and drafts these files:
+
+- **`case.json`** gives three things:
+  - When it was reported, with whether the minute or only the day is known.
+  - **The decision time**: the moment you'd have wanted an answer. Usually right after the recording that shows the fault, before anyone worked out the cause.
+  - The recordings.
+- **`question.md`** is the question as it was first asked, in the asker's words.
+- **`key.md`** has:
+  - the cause
+  - what the evidence at the time could support
+  - the next step
+  - the limits
+  - any other valid conclusions
+  - the older tickets or pages a good answer should find
+  - the words that would give the answer away
+
+You correct and approve the key. It never goes to Alloy.
+
+## 5. Freeze at the decision time (agent runs; engineer checks)
+
+`python3 -m backtest cutoff cases/<ID> --records records.jsonl --recordings recordings.jsonl`
+
+Every record is admitted, excluded, superseded (an older version of a page) or **held**. A record is held when only its date is known and that date is the decision day, so its order on the day can't be told.
+
+The agent shows you the held list. If you know one of them came before the decision, the agent corrects its time in `records.jsonl`, writes down why, and runs the cutoff again. A recording that runs past the decision time is marked to trim.
+
+## 6. Leak review (engineer decides every flag)
+
+`python3 -m backtest leaks cases/<ID> --records records.jsonl`
+
+The scan flags admitted records that contain the key's answer phrases, and any write-up of a fix from near the incident. For each flag, you set `decision` in `leaks.json`, with a note:
+
+- **`keep`** for knowledge the team really had at the time, such as an older ticket on the same fault.
+- **`exclude`** when it gives the answer away.
+
+Packaging refuses to run until every flag has a decision.
+
+## 7. Package and approve (engineer signs)
+
+```
+python3 -m backtest package cases/<ID> --records records.jsonl
+```
+
+`ask/` is built only from what you admitted. The build refuses to finish if it finds text from the key.
+
+Read `ask/` yourself: the question, the index and each evidence file. Then:
+
+```
+python3 -m backtest approve cases/<ID> --by "<your name>"
+python3 -m backtest verify cases/<ID>
+```
+
+From here on, any edit fails `verify` until you approve again.
+
+## 8. Bundle for Alloy (agent builds; engineer trims and scrubs)
+
+`python3 -m backtest bundle cases/<ID> --recordings recordings.jsonl`
+
+| Item | What it is |
+| --- | --- |
+| `bundle/sdk-upload/` | Recordings and their metadata sidecars, checked against Alloy's storage rules: only `.mcap`, `.json` and `.yaml`, and one bad file fails the whole upload |
+| `bundle/documents.zip` | The approved question and evidence, for a chat attachment (at most 250 MB; kept 7 days) |
+| `bundle/code.txt` | The code revision to pin |
+
+You do two things here:
+- **Trim** any recording marked `trim` to the decision time, for example with `mcap filter`.
+- **Scrub** recordings before they leave, for example by blurring faces in camera images. Backtest doesn't do either yet.
+
+## 9. Ask Alloy (engineer, in a separate session)
+
+The agent that wrote the keys must not ask. Use one of these:
+- Alloy's own interface, in a separate browser session.
+- A fresh agent session that sees only `bundle/`.
+
+Set up the context:
+- **Code:** a private repo or branch pinned at `code.txt`. If Alloy is connected to your live GitHub repo, it will see `main` and every later fix.
+- **Recordings:** upload `sdk-upload/`.
+- **Text:** attach `documents.zip`.
+- **Fresh workspace:** use one that hasn't seen later history, if you can.
+
+Ask the question in `question.md` once. Save Alloy's whole reply to `cases/<ID>/reply.md`. In `cases/<ID>/receipt.md`, write the time, the surface you used and the credits spent.
+
+## 10. Grade (agent)
+
+```
+python3 -m backtest grade cases/<ID> --graders graders/graders.toml --rubric skills/backtest/reference/rubric.md
+```
+
+Each grader scores the reply against your key, using the rubric in `skills/backtest/reference/rubric.md`:
+
+| Criterion | Points |
+| --- | --- |
+| Cause | 0 to 2 |
+| Evidence | 0 to 2 |
+| Fix | 0 to 2 |
+| Limits | 0 to 1 |
+| Cites | 0 to 1 |
+| False claims | minus 1 each |
+
+Each grader gives a reason for each score, and an outcome: `useful`, `wrong` or `rightly_inconclusive`. A grader that fails is recorded as failed, not hidden.
+
+## 11. Rule and report (engineer rules)
+
+`python3 -m backtest report cases --records records.jsonl`
+
+`cases/report.html` shows:
+- the graders' scores side by side, and where they disagree
+- what was held back, and the leak decisions
+- the four citation questions:
+  1. Does each cited source exist?
+  2. Was it in the frozen history?
+  3. Does it support the claim?
+  4. Did the reply find the team's older knowledge?
+
+**You rule on every case**, in `cases/<ID>/rulings.json`:
+
+```json
+{"by": "your name", "outcome": "useful", "scores": {"cause": 2, "evidence": 1, "fix": 2, "limits": 1, "cites": 0, "false_claims": 0}}
+```
+
+The headline appears only once you've ruled: "Given the approved evidence, Alloy produced an engineer-accepted next step in X of Y completed cases; Z more were blocked or unscorable." A case Alloy never answered is marked `blocked` in its `case.json`, never scored as a zero.
+
+`cases/fde-brief.md` is a one-page summary, with no incident text, for a first call with Alloy. Share it only if you choose to.
+
+## Never
+
+| Don't | Because |
+| --- | --- |
+| Paste a key, a grade or `leaks.json` into Alloy | They hold the answers |
+| Ask Alloy from the session that wrote the keys | That session knows the answers |
+| Commit the working folder to a public repo | It holds your history and your keys |
+| Let the agent approve, rule or decide a leak flag unless you've asked it to draft one | Those decisions are yours, and a draft is marked as one until you confirm it |

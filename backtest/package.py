@@ -29,7 +29,7 @@ def render(records, adm, drop):
         if r["id"] not in ok or r.get("parent"):
             continue
         when = r["earliest"][:10] if r["latest"][:10] == r["earliest"][:10] else f"this version existed by {r['latest'][:10]}"
-        head = f"# {r.get('ref') or r['title']}: {r['title']}" if r["kind"] == "ticket" else f"# {r['title']}"
+        head = f"# {r.get('ref') or r['title']}: {r['title']}" if r["kind"] in ("ticket", "pr") else f"# {r['title']}"
         lines = [head, "", f"Source: {r['source']} {r['kind']}. Dated {when}." + (f" Author: {r['author']}." if r.get("author") else ""), "", r["text"].strip()]
         if kids[r["id"]]:
             lines += ["", "## Replies" if r["source"] == "slack" else "## Comments", ""]

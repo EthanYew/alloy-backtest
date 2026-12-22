@@ -1,0 +1,142 @@
+"""Collect a git repository's history into records.jsonl. Reads only; changes nothing in the repo.
+
+What it collects, and which time it trusts:
+- changes on the branch: one record per first-parent commit (a merge, or a direct commit), with the messages of
+  every commit it brought in. Time: when it landed on the branch (the committer time of that first-parent commit),
+  since a branch's commits weren't available on the branch before they were merged.
+- every version of the tracked docs you name: one page record per version, timed when it landed on the branch.
+- pull requests, through the GitHub CLI (`gh`), if asked: one record per PR. A PR's body can be edited after it is
+  opened, so it spans from when it was opened to when it was last updated.
+- sections of a long tracked doc, if asked (`--sections`): one record per `## ` section, marked as an incident,
+  with the section's text as first written and timed when that version landed. A date in the heading is taken
+  as the earliest it could have been reported. Later edits stay in the doc's own version records.
+- notes kept outside git (for example gitignored retrospectives), if asked: one page record per file, marked as an
+  incident. With no version history, a note spans from the date in its file name (or, without one, an unknown
+  start) to the time the file was last modified, so a note edited after the event is held back.
+"""
+import datetime as dt
+import fnmatch
+import json
+import re
+import subprocess
+from pathlib import Path
+
+US, RS = "\x1f", "\x1e"
+DATE = re.compile(r"(20\d\d-\d\d-\d\d)")
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
+
+
+def changes(repo, branch):
+    """One record per first-parent commit on the branch, with the messages of the commits it merged."""
+    out = []
+    log = git(repo, "log", "--first-parent", branch, f"--format=%H{US}%P{US}%cI{US}%an{US}%s{US}%b{RS}")
+    for row in filter(str.strip, log.split(RS)):
+        sha, parents, when, author, subject, body = row.strip("\n").split(US)
+        parents = parents.split()
+        text = (subject + "\n\n" + body).strip()
+        if len(parents) > 1:  # a merge: add the messages of the commits it brought in
+            merged = git(repo, "log", f"{parents[0]}..{parents[1]}", f"--format=- %s%n%b{RS}")
+            text += "\n\nCommits merged:\n" + "\n".join(m.strip() for m in merged.split(RS) if m.strip())
+        out.append(dict(id=f"git:{sha[:10]}", source="github", kind="commit", ref=sha[:7], title=subject, text=text,
+                        author=author, earliest=when, latest=when, time_basis=f"landed on {branch} (committer time)"))
+    return out
+
+
+def tracked(repo, patterns):
+    files = git(repo, "ls-files").splitlines()
+    return sorted({f for f in files for p in patterns if fnmatch.fnmatch(f, p)})
+
+
+def doc_versions(repo, branch, path):
+    """Every version of one tracked file on the branch, oldest first, timed when it landed."""
+    log = git(repo, "log", "--first-parent", branch, f"--format=%H{US}%cI{US}%an", "--", path)
+    rows = [r.split(US) for r in log.splitlines() if r.strip()][::-1]
+    out = []
+    for n, (sha, when, author) in enumerate(rows, 1):
+        try:
+            text = git(repo, "show", f"{sha}:{path}")
+        except subprocess.CalledProcessError:  # deleted in this commit
+            continue
+        head = next((l.lstrip("# ").strip() for l in text.splitlines() if l.startswith("#")), path)
+        out.append(dict(id=f"doc:{path}@{sha[:10]}", source="github", kind="page", ref=path, title=f"{path}: {head}"[:200],
+                        text=text, author=author, version=n, earliest=when, latest=when,
+                        time_basis=f"version landed on {branch} (committer time)"))
+    return out
+
+
+def sections(versions, offset):
+    """Each '## ' section of a doc, from the first version that contains its heading."""
+    seen, out = set(), []
+    for v in versions:
+        parts = re.split(r"(?m)^## ", v["text"])[1:]
+        for part in parts:
+            head, _, body = part.partition("\n")
+            head = head.strip()
+            if head in seen:
+                continue
+            seen.add(head)
+            m = DATE.search(head)
+            lo = f"{m.group(1)}T00:00:00{offset}" if m else v["earliest"]
+            if dt.datetime.fromisoformat(lo) > dt.datetime.fromisoformat(v["earliest"]):
+                lo = v["earliest"]
+            out.append(dict(id=f"section:{v['ref']}#{len(out) + 1}", source=v["source"], kind="page", ref=f"{v['ref']}#{head[:60]}",
+                            title=head[:200], text=body.strip(), version=1, incident=True, earliest=lo, latest=v["earliest"],
+                            time_basis="section as first written: from the date in its heading (if any) to when that version landed"))
+    return out
+
+
+def utc_to(s, offset):
+    tz = dt.datetime.fromisoformat("2000-01-01T00:00:00" + offset).tzinfo
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(tz).isoformat()
+
+
+def pull_requests(repo, offset, limit=1000):
+    raw = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", str(limit), "--json",
+                          "number,title,body,createdAt,updatedAt,mergedAt,author,headRefName,url"],
+                         cwd=repo, capture_output=True, text=True, check=True).stdout
+    out = []
+    for p in json.loads(raw):
+        out.append(dict(id=f"pr:{p['number']}", source="github", kind="pr", ref=f"PR-{p['number']}",
+                        title=p["title"], text=(p.get("body") or "").strip(),
+                        author=(p.get("author") or {}).get("login"),
+                        earliest=utc_to(p["createdAt"], offset), latest=utc_to(p["updatedAt"], offset),
+                        time_basis="opened, to last updated (the body may have been edited until then)"))
+    return out
+
+
+def notes(folder, offset, start=None):
+    tz = dt.datetime.fromisoformat("2000-01-01T00:00:00" + offset).tzinfo
+    out = []
+    for f in sorted(Path(folder).rglob("*.md")):
+        text = f.read_text(errors="replace")
+        mtime = dt.datetime.fromtimestamp(f.stat().st_mtime, tz).replace(microsecond=0).isoformat()
+        m = DATE.search(f.name)
+        if m:
+            lo, basis = f"{m.group(1)}T00:00:00{offset}", "the date in the file name, to the file's last change (no version history)"
+        else:
+            lo, basis = (start or mtime), "unknown start (no date in the name, no history), to the file's last change"
+        if dt.datetime.fromisoformat(lo) > dt.datetime.fromisoformat(mtime):
+            lo = mtime
+        head = next((l.lstrip("# ").strip() for l in text.splitlines() if l.startswith("#")), f.stem)
+        out.append(dict(id=f"note:{f.name}", source="other", kind="page", ref=f.stem, title=head[:200], text=text,
+                        version=1, incident=True, earliest=lo, latest=mtime, time_basis=basis))
+    return out
+
+
+def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:00", section_docs=()):
+    repo = Path(repo)
+    recs = changes(repo, branch)
+    for path in tracked(repo, list(docs) + list(section_docs)):
+        versions = doc_versions(repo, branch, path)
+        recs += versions
+        if any(fnmatch.fnmatch(path, p) for p in section_docs):
+            recs += sections(versions, offset)
+    if prs:
+        recs += pull_requests(repo, offset)
+    first = min((r["earliest"] for r in recs), default=None)
+    for d in note_dirs:
+        recs += notes(repo / d if not Path(d).is_absolute() else d, offset, first)
+    return recs

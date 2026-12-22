@@ -1,6 +1,7 @@
 """Find candidate incidents in the collected records and mark each eligible or not, with the reason.
 
-An incident is a ticket with its comments, a postmortem page, or a Slack thread. The four checks:
+An incident is a ticket with its comments, a postmortem page, a Slack thread, or any record the collector
+marked "incident": true (such as a retrospective kept outside a ticket tracker). The four checks:
 a first report with a time, a written cause, a traceable fix, and recordings from the time
 (with the code revision they ran). Recordings are optional: a case without them can still be
 asked if its question can be answered from text and code, and the report says so.
@@ -27,7 +28,8 @@ def incidents(records):
     for r in records:
         if r.get("parent"):
             continue
-        if r["kind"] == "ticket" or (r["kind"] == "page" and POSTMORTEM.search(r["title"])) or (r["kind"] == "message" and kids[r["id"]]):
+        if (r.get("incident") or r["kind"] == "ticket" or (r["kind"] == "page" and POSTMORTEM.search(r["title"]))
+                or (r["kind"] == "message" and kids[r["id"]])):
             out.append((r, [r] + sorted(kids[r["id"]], key=lambda k: k["earliest"])))
     # Pages have one record per version: keep the latest version of each page as the candidate.
     latest = {}
@@ -70,6 +72,10 @@ def check(root, group, recordings):
         why.append("recordings carry no code revision")
     res["eligible"] = not why
     res["reasons"] = why or (["eligible"] if recs else ["eligible on text and code only: no recordings found"])
+    revs = res["code_revision"]
+    res["code_exact"] = bool(revs) and not all(c.endswith("-dirty") for c in revs)
+    if revs and not res["code_exact"]:
+        res["warnings"] = ["every recording ran uncommitted code: the exact code can't be recovered, only the commit under it"]
     res["score"] = sum([res["first_report"], res["cause"], res["fix"], bool(recs), bool(res["code_revision"])])
     return res
 
@@ -126,7 +132,8 @@ def write_markdown(rows, path, limit=10):
         rel = f" (with {'; '.join(r['related'])})" if r.get("related") else ""
         lines.append(f"| {i} | {r['ref']}: {r['title'][:70]}{rel} | {r['source']} | {r['reported']} | {yes(r['cause'])} | {yes(r['fix'])} | "
                      f"{len(r['recordings'])} ({r['recordings_basis']}) | {', '.join(r['code_revision']) or '-'} | "
-                     f"{'proposed' if r['eligible'] and i <= limit else '; '.join(r['reasons'])} |")
+                     f"{'proposed' if r['eligible'] and i <= limit else '; '.join(r['reasons'])}"
+                     f"{' (warning: ' + '; '.join(r['warnings']) + ')' if r.get('warnings') else ''} |")
     lines.append("\nNo candidate is a case until a person who worked it confirms the cause and approves its key.")
     open(path, "w").write("\n".join(lines) + "\n")
 
@@ -136,5 +143,6 @@ def readiness_summary(rows):
     with_rec = [r for r in ok if r["recordings"]]
     verdict = ("ready for a backtest" if len(ok) >= 5 else
                "too few eligible incidents for a backtest: start forward tests on new incidents, and use this report to see what to capture")
-    return dict(candidates=len(rows), eligible=len(ok), eligible_with_recordings=len(with_rec), verdict=verdict,
+    return dict(candidates=len(rows), eligible=len(ok), eligible_with_recordings=len(with_rec),
+                eligible_with_exact_code=sum(1 for r in ok if r.get("code_exact")), verdict=verdict,
                 blockers=collections.Counter(w for r in rows for w in r["reasons"] if not r["eligible"]).most_common())
