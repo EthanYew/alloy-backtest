@@ -84,7 +84,7 @@ Check: `python3 -m backtest check records.jsonl --recordings recordings.jsonl`. 
 ### 3. Readiness and candidates (STOP)
 `python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/ --profile profile.json`
 
-A ticket is a candidate unless all its labels mark it as something else (a feature, docs). A commit or PR that names a ticket counts as its traceable fix. Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. If fewer than five are eligible, the readiness report is the result: tell the team what to start capturing, and stop.
+A ticket is a candidate unless all its labels mark it as something else (a feature, docs). A commit or PR that names a ticket counts as its traceable fix. Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. The readiness report also says what the team should start capturing.
 
 **Then read every candidate yourself, eligible or not**, before showing the team. The patterns are a first sort: they pass progress reviews and plans, miss short notes about real faults, and sometimes join two incidents from the same day. Write `readiness/shortlist.md`: the incidents (a fault, a cause found later, a fix), the rows to split, and the rows to drop, each with a one-line reason. Label it "drafted by the agent".
 

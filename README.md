@@ -96,13 +96,35 @@ cd alloy-backtest
 python3 -m backtest doctor
 ```
 
-Point your agent at [the backtest skill](skills/backtest/SKILL.md) and say:
+Then point your agent at [the backtest skill](skills/backtest/SKILL.md), or install it as a Claude Code plugin (see the [runbook](RUNBOOK.md#0-install)). Keep history and keys in a working folder outside your code repo.
 
-> Run a backtest on our history. Start by mapping the sources and proposing a scope for me to approve.
+Start with **one case end to end**, then add more: about five gives a fuller picture. With fewer than five eligible incidents, the one case is a pilot of the flow, not a verdict on Alloy.
 
-Run module commands from the checkout; keep history and keys in a separate run directory. The [runbook](RUNBOOK.md) covers each step, review points and Claude Code plugin installation.
+## Talking to the agent
 
-Start with **one case end to end**, then add more: about five gives a fuller picture. With fewer than five eligible incidents, the one case is a pilot of the flow, not a verdict on Alloy. `python3 -m backtest status RUN` shows where each case stands.
+You don't run the scripts yourself. You talk to the agent: it runs each step, shows you what it found, and stops whenever a decision is yours. Some things to say:
+
+| To | Say |
+| --- | --- |
+| Start a run | "Run a backtest on our history. Start by mapping the sources and proposing a scope for me to approve." |
+| Only check readiness | "Is our history ready for a backtest? Just the readiness report for now; don't build any cases." |
+| Narrow the scope | "Only read Jira project ARM and #stacker, from January to March." |
+| Pick a case | "Start with ARM-7. Draft the case and walk me through the interview." |
+| Review what's held back | "Show me the held records and the leak flags for ARM-7, with your drafted decisions." |
+| Prepare the upload | "Build the bundle for ARM-7 and leave out the camera topics." |
+| Approve | "I've read the review page. Approve ARM-7 as Dev." |
+| Rule | "Show me where the graders disagree on ARM-7, then I'll rule." |
+| Resume after a break | "Where are we? Pick up where we left off." |
+
+A typical exchange, at the step where the evidence is frozen:
+
+> **Agent:** 6 records admitted, 3 excluded and 2 held. The held ones are the ARM-7 ticket and "Swapped the cup, testing now", both dated 9 March with no time. Were either known before 15:30?
+>
+> **You:** The ticket was filed that morning. The swap came after we asked.
+>
+> **Agent:** I've timed the ticket to the morning, with your recollection as the basis, and left the swap held. The 15:10 recording runs past 15:30, so it will be trimmed.
+
+The [runbook](RUNBOOK.md) has an example exchange for every step.
 
 ## Current coverage
 

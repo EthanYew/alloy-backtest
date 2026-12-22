@@ -11,6 +11,7 @@ Each command below is one step of the [runbook](../../RUNBOOK.md). Every step re
 - **Why:** what problem the step solves.
 - **What to look at:** the file it writes, and what to notice in it.
 - **With your own history:** what changes on a real run.
+- **Say to the agent:** on a real run you don't type these commands; you talk to the agent, which runs them and stops for your decisions. This line shows what you might say.
 
 ## The made-up incident
 
@@ -110,6 +111,8 @@ python3 -m backtest readiness "$BACKTEST_DEMO_RUN/records.jsonl" --recordings "$
 
 **With your own history:** your agent collects the history from git, GitHub, Jira, Confluence and Slack (runbook steps 1–3). Then `draft-case` drafts the case's `case.json`, `question.md` and key from the history, and the engineer corrects them (step 4). The demo script writes those files ready-made.
 
+**Say to the agent:** "Run a backtest on our history. Start by mapping the sources and proposing a scope for me to approve." Later: "Start with ARM-7. Draft the case and walk me through the interview."
+
 ### 2. Freeze the history at the decision time
 
 **Why:** Alloy should see only what existed at 15:30. The cutoff gives every record a status: admitted, excluded, superseded (an older version of a page) or held (date-only, on the decision day). It also marks recordings that run past the decision time for trimming.
@@ -122,6 +125,8 @@ python3 -m backtest cutoff "$BACKTEST_DEMO_CASE" --records "$BACKTEST_DEMO_RUN/r
 **What to look at:** `admissions.json` in the case folder. The two date-only records are `held`, the fix comment and postmortem are `excluded`, and the 15:10 recording is marked `trim`.
 
 **With your own history:** the engineer reads the held list. If they know a held record came before the decision, its time is corrected and the cutoff runs again (step 5).
+
+**Say to the agent:** "Show me the held records for ARM-7." Then answer its question, for example: "The ticket was filed that morning. The swap came after we asked."
 
 ### 3. Review possible leaks
 
@@ -143,6 +148,8 @@ python3 -m backtest leaks "$BACKTEST_DEMO_CASE" --records "$BACKTEST_DEMO_RUN/re
 
 **With your own history:** the engineer reads each draft and changes any they disagree with before confirming (step 6).
 
+**Say to the agent:** "Show me the leak flags with your drafted decisions." Then: "Keep it. Confirm the drafts as Dev."
+
 ### 4. Build what Alloy would be given
 
 **Why:** the payload for Alloy is built only from admitted records, and the build refuses to finish if it finds text from the key. A one-page review sits beside the payload, never inside it, so the engineer can check what goes out.
@@ -153,6 +160,8 @@ python3 -m backtest package "$BACKTEST_DEMO_CASE" --records "$BACKTEST_DEMO_RUN/
 ```
 
 **What to look at:** `ask/` holds the question and the evidence. `review.md` lists what goes in, what was held or excluded and why, the leak decisions, the recordings and the code revision.
+
+**Say to the agent:** nothing; the agent packages the case on its own once the leak flags are decided.
 
 ### 5. Make the upload bundle
 
@@ -167,6 +176,8 @@ python3 -m backtest bundle "$BACKTEST_DEMO_CASE" --recordings "$BACKTEST_DEMO_RU
 
 **With your own history:** choose the topics to drop from what the question needs and what the team agrees to share. Recordings in other formats are exported to MCAP first (step 8).
 
+**Say to the agent:** "Build the bundle for ARM-7 and leave out the camera topics."
+
 ### 6. Approve and lock the case
 
 **Why:** approval records exactly what would be sent: the case files, the payload, the bundle, and the source recordings it was built from, each with a hash. If anything changes afterwards, `verify` fails, so nobody can ask Alloy with a case that differs from the approved one.
@@ -179,6 +190,8 @@ python3 -m backtest verify "$BACKTEST_DEMO_CASE"
 ```
 
 **What to look at:** `manifest.json` in the case folder: the hashes, who approved and when.
+
+**Say to the agent:** "I've read the review page. Approve ARM-7 as Dev." The agent approves only when you say so, in your name.
 
 ### Skipped in the demo: asking Alloy
 
@@ -199,6 +212,8 @@ python3 -m backtest report "$BACKTEST_DEMO_RUN/cases" --records "$BACKTEST_DEMO_
 
 **With your own history:** the graders are models you choose in `graders/graders.toml`, and their providers see the key (step 11).
 
+**Say to the agent:** "Grade ARM-7 and show me where the graders disagree."
+
 ### 8. The engineer rules
 
 **Why:** the graders advise; the engineer decides. A ruling needs every score, an outcome (useful, wrong or rightly inconclusive), a reason, and the next step the engineer accepts from the reply. Until the case is ruled, the report shows no headline result.
@@ -213,6 +228,8 @@ python3 -m backtest status "$BACKTEST_DEMO_RUN/cases"
 ```
 
 **What to look at:** `status` prints `ARM-7: done`.
+
+**Say to the agent:** "Evidence 1. Useful: it named the late seal and said to check the cup first. I'd accept: swap the cup and rerun a tall stack." Later, after a break: "Where are we?"
 
 ## Read the outputs
 
