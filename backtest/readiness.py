@@ -11,14 +11,63 @@ import re
 
 from .common import t
 
-CAUSE = re.compile(r"(?i)\b(root cause|cause[ds]?|because|turned out|was the problem|the problem was)\b")
-FIX = re.compile(r"(?i)\b(RESOLUTION|fix(ed|es)?|merged|reverted?|retired|replaced|now (stops|aims|returns))\b")
-EXPLAIN = re.compile(r"(?i)\b(so|which|isn't|wasn't|it's the|was the|comes from|due to|differs?|depends|flex(es)?|knock(s|ed)?)\b")
+# General words only. A team's own words (and the labels it gives bugs) go in a profile, which adds to these.
+DEFAULTS = dict(
+    cause_words=[r"root cause", r"caused by", r"cause[ds]?", r"because", r"turned out", r"traced (?:it |this )?(?:back )?to",
+                 r"culprit", r"the (?:problem|issue|bug) was", r"was the (?:problem|issue|bug)", r"due to", r"rca"],
+    fix_words=[r"resolution", r"fix(?:ed|es)?", r"hotfix", r"patch(?:ed)?", r"merged", r"revert(?:ed)?", r"rolled back",
+               r"workaround", r"mitigat(?:ed|ion)", r"replaced", r"resolved"],
+    postmortem_words=[r"post-?mortem", r"incident review", r"incident report", r"retro(?:spective)?", r"root cause analysis",
+                      r"\brca\b", r"after.action", r"5 whys", r"lessons learned"],
+    incident_labels=["bug", "defect", "incident", "regression", "crash", "outage", "failure", "field", "sev", "p0", "p1",
+                     "hardware", "safety", "flaky"],
+    ignore_labels=["feature", "enhancement", "docs", "documentation", "question", "chore", "refactor", "duplicate",
+                   "wontfix", "invalid", "epic", "story", "task"],
+)
+EXPLAIN = re.compile(r"(?i)\b(so|which|isn't|wasn't|it's the|was the|comes from|due to|differs?|depends)\b")
 STOP = set("the a an and or of to in on at for with from by is are was were it its this that be as not no on off into out when then than one two".split())
-POSTMORTEM = re.compile(r"(?i)postmortem|post-mortem|incident review|retro")
+RESOLVED = re.compile(r"(?i)\bRESOLUTION:")
+TICKET = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
+CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:[\w.-]+/[\w.-]+)?#\d+)")
 
 
-def incidents(records):
+def profile(custom=None):
+    """The default patterns, plus the team's own words and labels from profile.json (lists are added, not replaced)."""
+    p = {k: list(v) for k, v in DEFAULTS.items()}
+    for k, v in (custom or {}).items():
+        if k in p:
+            p[k] += list(v)
+    words = lambda ws: re.compile(r"(?i)\b(" + "|".join(ws) + r")\b")
+    return dict(p, cause=words(p["cause_words"]), fix=words(p["fix_words"]), postmortem=re.compile("(?i)" + "|".join(p["postmortem_words"])))
+
+
+def is_incident_ticket(r, prof):
+    """A ticket is a candidate unless every label it carries marks it as something else (a feature, a docs task)."""
+    labels = [l.lower() for l in r.get("labels") or []]
+    if not labels:
+        return True
+    if any(w in l for l in labels for w in prof["incident_labels"]):
+        return True
+    return not all(any(w in l for w in prof["ignore_labels"]) for l in labels)
+
+
+def fix_links(records):
+    """Ticket refs that a commit or PR names: "Fixes #12", or a tracker key such as ARM-7 in its message.
+    This is how most teams link a fix to its ticket, so it counts as a traceable fix whatever the wording."""
+    links = collections.defaultdict(list)
+    for r in records:
+        if r["kind"] not in ("commit", "pr"):
+            continue
+        text = r["title"] + "\n" + r["text"]
+        for ref in {m.group(1).split("/")[-1] if "#" in m.group(1) else m.group(1) for m in CLOSES.finditer(text)}:
+            links["#" + ref.split("#")[-1]].append(r["id"])
+        for ref in set(TICKET.findall(text)):
+            if not ref.startswith("PR-"):
+                links[ref].append(r["id"])
+    return links
+
+
+def incidents(records, prof):
     """Group records into candidate incidents: (root record, [records in the thread])."""
     kids = collections.defaultdict(list)
     for r in records:
@@ -28,7 +77,8 @@ def incidents(records):
     for r in records:
         if r.get("parent"):
             continue
-        if (r.get("incident") or r["kind"] == "ticket" or (r["kind"] == "page" and POSTMORTEM.search(r["title"]))
+        if (r.get("incident") or (r["kind"] == "ticket" and is_incident_ticket(r, prof))
+                or (r["kind"] == "page" and prof["postmortem"].search(r["title"]))
                 or (r["kind"] == "message" and kids[r["id"]])):
             out.append((r, [r] + sorted(kids[r["id"]], key=lambda k: k["earliest"])))
     # Pages have one record per version: keep the latest version of each page as the candidate.
@@ -42,12 +92,13 @@ def incidents(records):
 
 def explained(group):
     """A resolved thread whose other comments explain what happened: the cause is written, if not by that name."""
-    resolved = any(re.search(r"(?i)\bRESOLUTION:", g["text"]) for g in group)
-    talk = [g for g in group[1:] if not re.search(r"(?i)\bRESOLUTION:", g["text"]) and EXPLAIN.search(g["text"])]
+    resolved = any(RESOLVED.search(g["text"]) for g in group)
+    talk = [g for g in group[1:] if not RESOLVED.search(g["text"]) and EXPLAIN.search(g["text"])]
     return resolved and bool(talk)
 
 
-def check(root, group, recordings):
+def check(root, group, recordings, prof=None, links=()):
+    prof = prof or profile()
     text = "\n".join(g["title"] + "\n" + g["text"] for g in group)
     named = [x for x in recordings if x["id"] in text]
     day = root["earliest"][:10]
@@ -55,8 +106,9 @@ def check(root, group, recordings):
     recs = named or near
     res = dict(
         first_report=not root["time_basis"].startswith("unknown"),
-        cause=bool(CAUSE.search(text)) or explained(group),
-        fix=bool(FIX.search(text)),
+        cause=bool(prof["cause"].search(text)) or explained(group),
+        fix=bool(links) or bool(prof["fix"].search(text)),
+        fix_links=list(links),
         recordings=[x["id"] for x in recs],
         recordings_basis="named in the thread" if named else ("same day as the first report" if near else "none found"),
         code_revision=sorted({x["commit"] for x in recs if x.get("commit")}),
@@ -96,8 +148,10 @@ def related(a, b):
     return abs((da - db).days) <= 1 and len(words(a[0]) & words(b[0])) >= 4
 
 
-def assess(records, recordings):
-    groups = incidents(records)
+def assess(records, recordings, prof=None):
+    prof = prof or profile()
+    links = fix_links(records)
+    groups = incidents(records, prof)
     tickets = [g for g in groups if g[0]["kind"] != "page"]
     pages = [g for g in groups if g[0]["kind"] == "page"]
     merged = []
@@ -113,7 +167,8 @@ def assess(records, recordings):
     for m in merged:
         root, group = m[0]
         allg = [g for _, gs in m for g in gs]
-        c = check(root, allg, recordings)
+        fixed_by = sorted({i for g, _ in m if g["kind"] == "ticket" for i in links.get(g.get("ref"), [])})
+        c = check(root, allg, recordings, prof, fixed_by)
         rows.append(dict(id=root["id"], ref=root.get("ref") or root["title"], source=root["source"], kind=root["kind"],
                          title=root["title"], reported=root["earliest"][:10], records=[g["id"] for g in allg],
                          related=[g[0].get("ref") or g[0]["title"] for g in m[1:]], **c))

@@ -99,3 +99,60 @@ class Sections(unittest.TestCase):
         self.assertTrue(s["Drops (2027-01-02)"]["earliest"].startswith("2027-01-02T00:00:00"))
         self.assertEqual(s["Drops (2027-01-02)"]["latest"], "2027-01-05T12:00:00+02:00")
         self.assertEqual(s["New"]["earliest"], "2027-01-09T12:00:00+02:00")
+
+
+ISSUE = {"number": 12, "title": "Gripper drops cups on the second stack", "body": "Seen twice today.\n\nRoot cause: worn pad (added later)",
+         "url": "u", "createdAt": "2027-02-01T08:00:00Z", "lastEditedAt": "2027-02-09T08:00:00Z", "closedAt": "2027-02-09T09:00:00Z",
+         "author": {"login": "a"}, "labels": {"nodes": [{"name": "type: bug"}]},
+         "comments": {"totalCount": 1, "nodes": [{"body": "Same on arm 2.", "createdAt": "2027-02-01T09:00:00Z", "lastEditedAt": None,
+                                                  "author": {"login": "b"}}]}}
+
+
+class Issues(unittest.TestCase):
+    def setUp(self):
+        self.recs = collect_git.issue_records([ISSUE, dict(ISSUE, number=13, title="Add a dark theme", lastEditedAt=None,
+                                                           labels={"nodes": [{"name": "enhancement"}]}, comments={})], "+02:00")
+
+    def test_an_edited_body_spans_to_its_last_edit(self):
+        issue = self.recs[0]
+        self.assertEqual((issue["kind"], issue["ref"]), ("ticket", "#12"))
+        self.assertTrue(issue["earliest"].startswith("2027-02-01T10:00:00"))
+        self.assertTrue(issue["latest"].startswith("2027-02-09T10:00:00"))
+        case = {"decision_time": {"value": "2027-02-02T00:00:00+02:00"}, "recordings": []}
+        out, _ = cutoff.admit(self.recs, [], case)
+        self.assertNotEqual(out["issue:12"]["status"], "admitted")
+        self.assertEqual(out["issue:12/c1"]["status"], "held")  # its parent isn't admitted
+
+    def test_comments_are_children(self):
+        c = self.recs[1]
+        self.assertEqual((c["kind"], c["parent"]), ("comment", "issue:12"))
+
+    def test_feature_requests_are_not_candidates(self):
+        rows = readiness.assess(self.recs, [])
+        self.assertEqual([r["ref"] for r in rows], ["#12"])
+
+    def test_a_commit_that_closes_the_issue_is_a_traceable_fix(self):
+        fix = dict(id="git:1", source="github", kind="commit", ref="abc", title="Swap gripper pads", text="Fixes #12",
+                   earliest="2027-02-09T10:00:00+02:00", latest="2027-02-09T10:00:00+02:00", time_basis="x")
+        recs = [dict(r, text="Seen twice today.") if r["id"] == "issue:12" else r for r in self.recs]
+        self.assertFalse(readiness.assess(recs, [])[0]["fix"])
+        row = readiness.assess(recs + [fix], [])[0]
+        self.assertTrue(row["fix"])
+        self.assertEqual(row["fix_links"], ["git:1"])
+
+
+class Profile(unittest.TestCase):
+    def rec(self, text):
+        return dict(id="t:1", source="jira", kind="ticket", ref="ARM-1", title="Arm stalls", text=text,
+                    earliest="2027-02-01T10:00:00+02:00", latest="2027-02-01T10:00:00+02:00", time_basis="x")
+
+    def test_team_words_add_to_the_defaults(self):
+        r = self.rec("Gremlin in the CAN bus. Swapped the harness.")
+        self.assertFalse(readiness.assess([r], [])[0]["cause"])
+        prof = readiness.profile({"cause_words": ["gremlin in"], "fix_words": ["swapped"]})
+        row = readiness.assess([r], [], prof)[0]
+        self.assertTrue(row["cause"] and row["fix"])
+
+    def test_a_tracker_key_in_a_commit_links_the_fix(self):
+        fix = dict(self.rec("ARM-1: retune the stall current"), id="git:2", kind="commit", source="github", ref="def")
+        self.assertEqual(readiness.assess([self.rec("Stalls"), fix], [])[0]["fix_links"], ["git:2"])

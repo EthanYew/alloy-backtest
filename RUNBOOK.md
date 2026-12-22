@@ -9,20 +9,28 @@ The agent never decides for the engineer. Where the table says "Engineer", the a
 
 ## At a glance
 
-| # | Step | Agent | Engineer | Output |
-| --- | --- | --- | --- | --- |
-| 0 | Install | | Installs the plugin, checks prerequisites | Plugin installed |
-| 1 | Scope | Drafts the scope | Approves what may be read and who sees what | `scope.md` |
-| 2 | Collect | Runs the git collector; reads other tools through MCP/CLI | Signs in to tools; answers "which doc is your fix log?" | `records.jsonl`, `recordings.jsonl` |
-| 3 | Find candidates | Runs readiness; reads every candidate; drafts a shortlist | Picks about five cases | `candidates.md`, `shortlist.md` |
-| 4 | Write each case | Interviews, drafts `case.json`, `question.md`, `key.md` | Answers, corrects, approves the key | `cases/<ID>/` |
-| 5 | Freeze | Runs the cutoff; shows held records | Says whether any held record was known in time | `admissions.json` |
-| 6 | Leak review | Runs the scan; explains each flag | Decides keep or exclude for every flag | `leaks.json` |
-| 7 | Package | Builds the payload | Reads it, approves it by name | `ask/`, `manifest.json` |
-| 8 | Bundle | Builds and checks the upload | Trims and scrubs recordings if flagged | `bundle/` |
-| 9 | Ask Alloy | Nothing (it must not see this) | Uploads, asks once, saves the reply | `reply.md`, `receipt.md` |
-| 10 | Grade | Runs both graders | | `grades/` |
-| 11 | Rule and report | Builds the report | Rules on every case; decides what to share | `report.html`, `rulings.json`, `fde-brief.md` |
+Times are for one team choosing five cases. **Engineer** is the engineer's hands-on time, which is what the team gives up; **Agent** is time the agent or scripts run on their own. Rows marked *measured* were timed on a real repo (about 1,000 records, 400 recordings); the rest are estimates until friends' runs time them.
+
+| # | Step | Agent does | Engineer does | Engineer | Agent | Output |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | Install | | Installs, signs in, runs the demo | 15–30 min | 1 min | Plugin installed |
+| 1 | Survey and scope | Maps where incidents live; drafts the scope and profile | Corrects the map; approves what may be read | 10–20 min | 5–10 min | `sources.md`, `profile.json`, `scope.md` |
+| 2 | Collect | Runs the git collector; reads other tools through MCP/CLI | Answers questions | 5 min | git: seconds (*measured*: 3 s); other tools: 15–60 min | `records.jsonl`, `recordings.jsonl` |
+| 3 | Find candidates | Runs readiness; reads every candidate; drafts a shortlist | Picks about five | 15–20 min | script: under 1 s (*measured*); reading: 20–30 min | `candidates.md`, `shortlist.md` |
+| 4 | Write each case | Interviews, drafts the case and key | Answers, corrects, approves the key | 25–35 min a case | 5 min a case | `cases/<ID>/` |
+| 5 | Freeze | Runs the cutoff; shows held records | Says whether any held record was known in time | 5 min a case | seconds | `admissions.json` |
+| 6 | Leak review | Runs the scan; explains each flag | Decides keep or exclude for every flag | 5–15 min a case | seconds | `leaks.json` |
+| 7 | Package | Builds the payload | Reads it, approves it by name | 10 min a case | seconds | `ask/`, `manifest.json` |
+| 8 | Bundle | Builds and checks the upload | Exports, trims and scrubs recordings | 15–30 min a case | seconds | `bundle/` |
+| 9 | Ask Alloy | Nothing (it must not see this) | Uploads, asks once, saves the reply | 15–30 min a case, mostly waiting | | `reply.md`, `receipt.md` |
+| 10 | Grade | Runs both graders | | | 2–5 min a case | `grades/` |
+| 11 | Rule and report | Builds the report | Rules on every case; decides what to share | 10 min a case, plus 15 min | seconds | `report.html`, `rulings.json`, `fde-brief.md` |
+
+**End to end, five cases:**
+- **Engineer:** about 1–1.5 hours once, plus about 1.5–2.25 hours a case: **8–13 hours in all**. Steps 4 and 8 are about half of it.
+- **Agent:** about 1–2.5 hours, most of it collecting from Jira, Confluence and Slack and reading candidates.
+- **Elapsed:** 2–3 working days. The engineer's steps can be split across days, but each case's steps 4 to 9 go in order.
+- **Before Alloy is asked anything** (steps 0 to 8), the engineer spends about 6–9 hours. A team that only wants the readiness verdict stops after step 3: about an hour of the engineer's time.
 
 ## 0. Install (engineer, about 10 minutes)
 
@@ -37,9 +45,21 @@ The agent never decides for the engineer. Where the table says "Engineer", the a
 
 Then tell the agent: "Run a backtest on our history with the backtest skill."
 
-## 1. Scope (engineer approves)
+## 1. Survey and scope (agent maps; engineer approves)
 
-The agent drafts `scope.md`, and you correct it:
+Teams keep their history in different places, so the agent maps yours before collecting anything. It looks at what's connected, asks you, and writes `sources.md`, one row per kind of evidence:
+
+| Evidence | Common places | What the agent asks |
+| --- | --- | --- |
+| Bug reports | Jira, GitHub Issues, a Slack channel for field or robot issues, a spreadsheet | Which issue types or labels mean a bug or a field failure? |
+| Discussion | Slack threads, ticket comments | Which channels? |
+| Write-ups | Confluence postmortems, a running fix log in the repo, notes outside git | Where does the cause get written down, if anywhere? |
+| Fixes | Commits and PRs that name the ticket ("Fixes #12", "ARM-7: ...") | Do you link fixes to tickets? |
+| Recordings | MCAP or rosbag files, on disk or in cloud storage | Which metadata field holds the code revision? |
+
+It also writes `profile.json` with your own labels and words where the defaults miss them, such as a `field-issue` label or "culprit was". Each list adds to the defaults.
+
+Then it drafts `scope.md`, and you correct it:
 
 - **Sources:** which repos, docs, folders, projects, spaces and channels, and the date range.
 - **Recordings:** where the session recordings live.
@@ -51,35 +71,35 @@ The agent drafts `scope.md`, and you correct it:
 
 ## 2. Collect (agent; engineer answers questions)
 
-**Git** is one command. It only reads: it changes nothing in your repo.
+**Git and GitHub** is one command. It only reads: it changes nothing in your repo.
 
 ```
-python3 -m backtest collect-git ~/code/robot --out git.jsonl --offset=+02:00 \
-  --docs 'docs/*.md' README.md --prs --notes docs/retrospectives --sections docs/incident_notes.md
+python3 -m backtest collect-git ~/code/robot --out git.jsonl --offset=+02:00 --prs --issues --docs 'docs/**/*.md'
 ```
 
-| Flag | Collects |
-| --- | --- |
-| `--docs` | Every version of those files |
-| `--prs` | Pull requests, through `gh` |
-| `--notes` | Folders git doesn't track, such as gitignored retrospectives |
-| `--sections` | One incident candidate per `## ` section of your running log of fixes |
+Commits on the branch are always collected. The agent adds only the flags `sources.md` calls for:
 
-The agent asks which doc that log is.
+| Flag | Collects | For a team that |
+| --- | --- | --- |
+| `--prs` | Pull requests, through `gh` | Reviews changes in PRs |
+| `--issues` | Issues with comments and labels, timed to each one's last edit | Tracks bugs in GitHub Issues |
+| `--docs` | Every version of those files | Keeps design notes or runbooks in the repo |
+| `--notes DIR` | Files git doesn't track, each an incident candidate | Keeps write-ups outside git |
+| `--sections DOC` | One incident candidate per `## ` section | Keeps a running fix log in one file |
 
-**Jira, Confluence, Slack:** the agent reads them through your MCP servers, following `skills/backtest/reference/collecting.md`, and writes one file per source. Then it joins them: `cat git.jsonl jira.jsonl > records.jsonl`.
+**Jira, Confluence, Slack:** the agent reads them through your MCP servers, following `skills/backtest/reference/collecting.md`, and writes one file per source. A tracker or wiki Alloy doesn't connect to still helps discovery: the agent collects it as `source: other`. Then it joins them: `cat git.jsonl jira.jsonl > records.jsonl`.
 
 **Recordings:**
 - **If they're MCAP**, with a `*metadata*.json` sidecar that holds the `commit`: `python3 -m backtest index <folder> --offset=+02:00 --out recordings.jsonl`.
-- **If they aren't MCAP yet**, the agent writes `recordings.jsonl` from your own session logs: `id`, `start`, `end` (with offsets) and `commit`. That's enough for discovery. Only the chosen cases get exported, before step 8.
+- **Otherwise** (rosbags, MCAP named differently, a custom log, files in cloud storage), the agent writes `recordings.jsonl` from whatever lists your sessions: `id`, `start`, `end` (with offsets) and `commit`, mapped from the field your team uses. That's enough for discovery. Only the chosen cases get exported, before step 8.
 
 **Check:** `python3 -m backtest check records.jsonl --recordings recordings.jsonl`. The agent fixes every PROBLEM and shows you the NOTE lines, which say what wasn't collected.
 
 ## 3. Find candidates (agent drafts; engineer picks)
 
-`python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/`
+`python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/ --profile profile.json`
 
-The script sorts candidates by pattern. **The agent then reads every candidate**, eligible or not, and writes `readiness/shortlist.md`. The patterns pass progress reviews and miss short notes about real faults, so this reading matters. The shortlist marks:
+The script sorts candidates by pattern. A ticket is skipped only when all its labels mark it as something else, such as a feature request. A commit or PR that names a ticket counts as that ticket's fix. **The agent then reads every candidate**, eligible or not, and writes `readiness/shortlist.md`. The patterns pass progress reviews and miss short notes about real faults, so this reading matters. The shortlist marks:
 
 - the incidents: a fault, a cause found later, and a fix
 - rows the script merged that need splitting
@@ -92,7 +112,7 @@ If fewer than five are eligible, stop here: the readiness report is your result,
 
 ## 4. Write each case (agent interviews; engineer approves the key)
 
-About 15 minutes for each case. The agent asks the 12 questions in `skills/backtest/reference/interview.md` and drafts these files:
+About 25–35 minutes for each case, including reviewing the key. The agent asks the 12 questions in `skills/backtest/reference/interview.md` and drafts these files:
 
 - **`case.json`** gives three things:
   - When it was reported, with whether the minute or only the day is known.
@@ -215,6 +235,23 @@ Each grader gives a reason for each score, and an outcome: `useful`, `wrong` or 
 The headline appears only once you've ruled: "Given the approved evidence, Alloy produced an engineer-accepted next step in X of Y completed cases; Z more were blocked or unscorable." A case Alloy never answered is marked `blocked` in its `case.json`, never scored as a zero.
 
 `cases/fde-brief.md` is a one-page summary, with no incident text, for a first call with Alloy. Share it only if you choose to.
+
+## Where it can be streamlined
+
+Ranked by engineer time saved across five cases. None of these is built yet.
+
+| Stage | Now | Streamlined | Saves about |
+| --- | --- | --- | --- |
+| 8. Export, trim and scrub recordings | By hand, per case | `bundle` trims to the decision time itself, and drops named topics (such as camera images) on request | 1–2 hours |
+| 4. Interview and key | The engineer answers 12 questions from scratch | The agent pre-fills the answers from the ticket, its fix links and the write-up, so the engineer corrects a draft. Do all five in one sitting | 1 hour |
+| 9. Ask Alloy | Upload, ask and save by hand | Week one at Alloy: a fresh session that sees only `bundle/` uploads, asks and saves the reply and receipt through Alloy's own interfaces | 1 hour |
+| 6. Leak review | Every flag decided one by one | The agent drafts each decision with its reason (for example "older than the incident: keep"); the engineer confirms them in one pass and looks closely only at the near-incident flags | 30–45 min |
+| 11. Rulings | A ruling for every case | The engineer confirms criteria where both graders agree in one pass, and rules in detail only where they disagree | 30 min |
+| 7. Reading the payload | Every file of every case | A summary page per case: what's in, what was held and why, and the flagged lines | 20–30 min |
+| 0–2. Setup and collection | Install, sign in, map the workspace | A `backtest doctor` check of Python, `gh`, graders and MCP sign-ins; `sources.md` and `profile.json` reused on the next run | 15–30 min, more on reruns |
+| 3. Reading candidates | The agent reads every candidate | Unchanged for the engineer. A tuned `profile.json` and fix links cut the agent's reading on the next run | Agent time only |
+
+Together these would bring the engineer's time from about 8–13 hours to about 4–7. The first three need no changes to how the team works. Two things shouldn't be streamlined: the engineer approving each key, and asking Alloy from a session that has never seen the keys.
 
 ## Never
 

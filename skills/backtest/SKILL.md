@@ -25,8 +25,25 @@ Stop and wait for the team at each **STOP**. Don't fill in their decisions yours
 
 ## Steps
 
-### 1. Scope (STOP)
-Agree, in writing, in `scope.md`:
+### 1. Survey and scope (STOP)
+Every team keeps its history differently. Before collecting anything, find out where this team's incidents live, and don't assume a layout. Look at what's connected and ask the engineer:
+
+- **Bug reports:** a tracker (Jira, GitHub Issues), a Slack channel for field or robot issues, a spreadsheet, or nothing formal. Which issue types or labels mark a bug or a field failure?
+- **Discussion:** the channels or threads where faults were worked out.
+- **Write-ups:** postmortems, root-cause pages, a running fix log in the repo, retrospectives outside git.
+- **Fixes:** how a fix is linked to its report. Usually a commit or PR names the ticket ("Fixes #12", "ARM-7: ...").
+- **Recordings:** the format (MCAP, rosbag, a custom log), where they are stored, and which metadata field holds the code revision (`commit`, `git_sha`, `software_version`, a build ID).
+- **The team's own words:** how they write a cause or a fix ("culprit", "RCA", "swapped the harness").
+
+Write `sources.md`: one row per kind of evidence, with where it lives, how to find an incident in it, and what you can't reach. Write `profile.json` with any labels and words the defaults miss:
+
+```json
+{"incident_labels": ["field-issue"], "ignore_labels": ["spike"], "cause_words": ["culprit was"], "fix_words": ["swapped"], "postmortem_words": ["debrief"]}
+```
+
+Each list adds to the defaults in `backtest/readiness.py`. Leave out any list the defaults cover.
+
+Then agree, in writing, in `scope.md`:
 - the projects, spaces, channels and repos to read, and the date range
 - who will see what: the team's agent sees the history; graders see the keys; Alloy sees only approved `ask/` payloads
 - the team's timezone offset, such as `+02:00`
@@ -37,13 +54,14 @@ See `reference/trust-and-privacy.md`.
 **A git repository** (commits, tracked docs, pull requests, notes kept outside git) is collected by a script:
 
 ```
-python3 -m backtest collect-git REPO --out git.jsonl --offset=+02:00 \
-  --docs 'docs/*.md' README.md --prs --notes docs/retrospectives --sections docs/incident_notes.md
+python3 -m backtest collect-git REPO --out git.jsonl --offset=+02:00 --prs --issues --docs 'docs/**/*.md'
 ```
 
-`--docs` collects every version of those files. `--prs` needs `gh` signed in. `--notes` takes folders git doesn't
-track (each file becomes an incident candidate, spanning the date in its name to its last change). `--sections` splits
-a long running log of fixes into one incident candidate per `## ` section. Ask the team which of their docs is that log.
+Commits are always collected. Add only the flags `sources.md` calls for:
+- `--prs` and `--issues` need `gh` signed in. Issues come with their comments and labels, timed to their last edit.
+- `--docs` collects every version of those files.
+- `--notes DIR` is for write-ups kept outside git: each file becomes an incident candidate, spanning the date in its name to its last change.
+- `--sections DOC` is for a running fix log in the repo: one incident candidate per `## ` section.
 
 **Other tools:** read each one through the MCP servers or CLIs the team already has. Write one JSON object per line to its own file, following `reference/case-schema.md`. `reference/collecting.md` lists what to fetch from Jira, Confluence, Slack and GitHub, and which time to trust for each.
 
@@ -61,9 +79,9 @@ If the team's recordings aren't MCAP yet, discovery still works from a `recordin
 Check: `python3 -m backtest check records.jsonl --recordings recordings.jsonl`. Fix every PROBLEM. Show the team the NOTE lines: they say what wasn't collected.
 
 ### 3. Readiness and candidates (STOP)
-`python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/`
+`python3 -m backtest readiness records.jsonl --recordings recordings.jsonl --out readiness/ --profile profile.json`
 
-Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. If fewer than five are eligible, the readiness report is the result: tell the team what to start capturing, and stop.
+A ticket is a candidate unless all its labels mark it as something else (a feature, docs). A commit or PR that names a ticket counts as its traceable fix. Each candidate is checked for a first report with a time, a written cause, a traceable fix, recordings, and the code revision. If fewer than five are eligible, the readiness report is the result: tell the team what to start capturing, and stop.
 
 **Then read every candidate yourself, eligible or not**, before showing the team. The patterns are a first sort: they pass progress reviews and plans, miss short notes about real faults, and sometimes join two incidents from the same day. Write `readiness/shortlist.md`: the incidents (a fault, a cause found later, a fix), the rows to split, and the rows to drop, each with a one-line reason. Label it "drafted by the agent".
 

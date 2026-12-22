@@ -10,6 +10,9 @@ What it collects, and which time it trusts:
 - sections of a long tracked doc, if asked (`--sections`): one record per `## ` section, marked as an incident,
   with the section's text as first written and timed when that version landed. A date in the heading is taken
   as the earliest it could have been reported. Later edits stay in the doc's own version records.
+- GitHub issues, through `gh`, if asked (`--issues`): one ticket record per issue and one record per comment, with
+  the issue's labels. The body and each comment span from when they were written to their last edit, so text
+  edited after the fix (a root cause added later) is held back.
 - notes kept outside git (for example gitignored retrospectives), if asked: one page record per file, marked as an
   incident. With no version history, a note spans from the date in its file name (or, without one, an unknown
   start) to the time the file was last modified, so a note edited after the event is held back.
@@ -107,6 +110,53 @@ def pull_requests(repo, offset, limit=1000):
     return out
 
 
+ISSUES = """query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
+  issues(first: 50, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+    pageInfo { hasNextPage endCursor }
+    nodes { number title body url createdAt lastEditedAt closedAt author { login } labels(first: 20) { nodes { name } }
+      comments(first: 100) { totalCount nodes { body createdAt lastEditedAt author { login } } } } } } }"""
+
+
+def fetch_issues(repo):
+    """Every issue with its comments and edit times, through the GitHub CLI's GraphQL call."""
+    run = lambda *a: subprocess.run(["gh", *a], cwd=repo, capture_output=True, text=True, check=True).stdout
+    meta = json.loads(run("repo", "view", "--json", "owner,name"))
+    nodes, cursor = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={ISSUES}", "-f", f"owner={meta['owner']['login']}", "-f", f"name={meta['name']}"]
+        page = json.loads(run(*args, *(["-f", f"cursor={cursor}"] if cursor else [])))["data"]["repository"]["issues"]
+        nodes += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return nodes
+        cursor = page["pageInfo"]["endCursor"]
+
+
+def issue_records(nodes, offset):
+    """Issue and comment records from GraphQL issue nodes. Kept apart from fetching so it can be tested offline."""
+    who = lambda x: (x.get("author") or {}).get("login")
+    span = lambda x: (utc_to(x["createdAt"], offset), utc_to(x.get("lastEditedAt") or x["createdAt"], offset),
+                      "written, to its last edit" if x.get("lastEditedAt") else "written (never edited)")
+    out = []
+    for n in nodes:
+        iid = f"issue:{n['number']}"
+        lo, hi, basis = span(n)
+        comments = n.get("comments") or {}
+        rec = dict(id=iid, source="github", kind="ticket", ref=f"#{n['number']}", title=n["title"],
+                   text=(n.get("body") or "").strip(), author=who(n), labels=[l["name"] for l in (n.get("labels") or {}).get("nodes", [])],
+                   earliest=lo, latest=hi, time_basis=f"issue {basis}")
+        if n.get("closedAt"):
+            rec["closed"] = utc_to(n["closedAt"], offset)
+        missing = comments.get("totalCount", 0) - len(comments.get("nodes", []))
+        if missing > 0:
+            rec["gaps"] = [f"{missing} comments not collected (only the first 100 are fetched)"]
+        out.append(rec)
+        for i, c in enumerate(comments.get("nodes", []), 1):
+            lo, hi, basis = span(c)
+            out.append(dict(id=f"{iid}/c{i}", source="github", kind="comment", parent=iid, title=f"Comment on #{n['number']}",
+                            text=(c.get("body") or "").strip(), author=who(c), earliest=lo, latest=hi, time_basis=f"comment {basis}"))
+    return out
+
+
 def notes(folder, offset, start=None):
     tz = dt.datetime.fromisoformat("2000-01-01T00:00:00" + offset).tzinfo
     out = []
@@ -126,7 +176,7 @@ def notes(folder, offset, start=None):
     return out
 
 
-def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:00", section_docs=()):
+def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:00", section_docs=(), issues=False):
     repo = Path(repo)
     recs = changes(repo, branch)
     for path in tracked(repo, list(docs) + list(section_docs)):
@@ -136,6 +186,8 @@ def collect(repo, branch="main", docs=(), prs=False, note_dirs=(), offset="+00:0
             recs += sections(versions, offset)
     if prs:
         recs += pull_requests(repo, offset)
+    if issues:
+        recs += issue_records(fetch_issues(repo), offset)
     first = min((r["earliest"] for r in recs), default=None)
     for d in note_dirs:
         recs += notes(repo / d if not Path(d).is_absolute() else d, offset, first)

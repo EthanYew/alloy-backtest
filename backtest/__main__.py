@@ -1,12 +1,12 @@
 """python3 -m backtest <step> ...   Each step reads and writes plain files; run them in order.
 
-  collect-git REPO --out R [--branch main] [--docs GLOB ...] [--prs] [--notes DIR ...] [--sections DOC ...]
+  collect-git REPO --out R [--branch main] [--docs GLOB ...] [--prs] [--issues] [--notes DIR ...] [--sections DOC ...]
                                                  --offset=+02:00
                                                  history from git (and gh, and notes outside git)
   check      RECORDS [--recordings R]           validate collected records, note gaps
   index      FOLDER --offset=+02:00 --out R      index recordings (.mcap + *metadata*.json);
                                                  write a negative offset as --offset=-07:00
-  readiness  RECORDS --recordings R --out DIR    candidates.md and readiness.json
+  readiness  RECORDS --recordings R --out DIR [--profile P]   candidates.md and readiness.json
   cutoff     CASE --records --recordings [--code-map]   admissions.json
   leaks      CASE --records                     leaks.json (each flag needs a decision)
   package    CASE --records                     ask/ from the allowlist, scanned for key material
@@ -30,12 +30,13 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="step", required=True)
     a = sub.add_parser("collect-git"); a.add_argument("repo"); a.add_argument("--out", required=True)
     a.add_argument("--branch", default="main"); a.add_argument("--docs", nargs="*", default=[])
-    a.add_argument("--prs", action="store_true"); a.add_argument("--notes", nargs="*", default=[])
+    a.add_argument("--prs", action="store_true"); a.add_argument("--issues", action="store_true"); a.add_argument("--notes", nargs="*", default=[])
     a.add_argument("--sections", nargs="*", default=[])
     a.add_argument("--offset", required=True)
     a = sub.add_parser("check"); a.add_argument("records"); a.add_argument("--recordings")
     a = sub.add_parser("index"); a.add_argument("folder"); a.add_argument("--offset", required=True); a.add_argument("--out", required=True)
     a = sub.add_parser("readiness"); a.add_argument("records"); a.add_argument("--recordings", required=True); a.add_argument("--out", required=True)
+    a.add_argument("--profile", help="profile.json: the team's own labels and words for incidents, causes and fixes")
     for n in ("cutoff", "leaks", "package"):
         a = sub.add_parser(n); a.add_argument("case"); a.add_argument("--records", required=True)
         if n == "cutoff":
@@ -49,7 +50,7 @@ def main(argv=None):
     case = Path(x.case) if hasattr(x, "case") else None
 
     if x.step == "collect-git":
-        rows = collect_git.collect(x.repo, x.branch, x.docs, x.prs, x.notes, x.offset, x.sections)
+        rows = collect_git.collect(x.repo, x.branch, x.docs, x.prs, x.notes, x.offset, x.sections, x.issues)
         write_jsonl(x.out, rows)
         by = {}
         for r in rows:
@@ -63,7 +64,8 @@ def main(argv=None):
         write_jsonl(x.out, rows)
         print(f"{len(rows)} recordings indexed")
     elif x.step == "readiness":
-        rows = readiness.assess(read_jsonl(x.records), read_jsonl(x.recordings))
+        prof = readiness.profile(read_json(x.profile) if x.profile else None)
+        rows = readiness.assess(read_jsonl(x.records), read_jsonl(x.recordings), prof)
         out = Path(x.out); out.mkdir(parents=True, exist_ok=True)
         readiness.write_markdown(rows, out / "candidates.md")
         summ = readiness.readiness_summary(rows)

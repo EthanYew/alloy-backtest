@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `id` | yes | Unique, stable: `jira:ARM-7`, `jira:ARM-7:c1`, `confluence:<page>:v3`, `slack:<channel>:<ts>`, `gh:<sha>` |
 | `source` | yes | `jira`, `confluence`, `slack`, `github` or `other` |
-| `kind` | yes | `ticket`, `comment`, `page`, `message`, `reply` or `commit` |
+| `kind` | yes | `ticket`, `comment`, `page`, `message`, `reply`, `commit` or `pr` |
 | `title` | yes | Ticket summary, page title, or channel and time for a message |
 | `text` | yes | The body as written at that time |
 | `earliest`, `latest` | yes | ISO times with an offset. The earliest and latest moment the record could have appeared. Equal when the minute is known; 00:00:00 to 23:59:59 when only the day is |
@@ -15,6 +15,10 @@
 | `ref` | no | The key people use: `ARM-7`, a page title, a commit sha |
 | `author` | no | |
 | `version`, `space` | no | For pages |
+| `labels` | no | For tickets: labels, and the issue type (Jira's "Bug", "Task"). Readiness uses them to skip feature requests |
+| `closed` | no | When a ticket was closed, with an offset |
+| `incident` | no | `true` marks a record as an incident candidate whatever its kind, such as a retrospective note |
+| `gaps` | no | What wasn't collected for this record, such as comments past a page limit |
 
 A page has one record per version. The cutoff keeps the newest version available at the decision time and marks older ones `superseded`.
 

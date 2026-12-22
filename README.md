@@ -30,7 +30,7 @@ What to look for: the incident's own ticket is **held** (only its date is known,
 
 ## Use it on your own team
 
-Follow `RUNBOOK.md`: it says, step by step, what the agent does and what the engineer decides, from install to graded results.
+Follow `RUNBOOK.md`: it says, step by step, what the agent does and what the engineer decides, from install to graded results, with time estimates for each step. For five cases, expect 8–13 hours of an engineer's time over 2–3 days, or about an hour for the readiness verdict alone.
 
 Install it as a Claude Code plugin (`/plugin marketplace add <this repo>`, then `/plugin install alloy-backtest`), or point your agent at `skills/backtest/SKILL.md`. Your agent reads Jira, Confluence, Slack and GitHub through the MCP servers or CLIs you already use, writes `records.jsonl`, and runs the steps. It stops for a person at scope, case choice, keys, leak decisions, approval and rulings.
 
@@ -42,10 +42,11 @@ Requires Python 3.11+, standard library only.
 
 | Step | Status |
 | --- | --- |
-| Collecting from git and GitHub | Scripted: `backtest collect-git` (commits, every version of named docs, PRs, notes outside git, sections of a fix log) |
+| Mapping where the team's incidents live | Your agent, with the engineer: `sources.md` and a `profile.json` of the team's own labels and words. No layout is assumed |
+| Collecting from git and GitHub | Scripted: `backtest collect-git` (commits, every version of named docs, PRs, issues with comments, notes outside git, sections of a fix log) |
 | Collecting from Jira, Confluence, Slack | Your agent, through your own MCP servers, following `reference/collecting.md`. Not scripted |
 | Recordings | MCAP files with a `*metadata*.json` sidecar; start and end are read from the file, the code revision from the sidecar |
-| Discovery and readiness | Scripted patterns, then the agent reads every candidate and drafts a shortlist; a person picks the cases |
+| Discovery and readiness | Scripted: general patterns plus the team's profile, and fix links from commits and PRs that name a ticket. Then the agent reads every candidate and drafts a shortlist; a person picks the cases |
 | Cutoff, leak flags, package, approval, bundle check | Scripted, with a person deciding each flag and approving each payload |
 | Trimming a recording to the decision time | Manual (for example with the `mcap` CLI); the bundle leaves it out until then |
 | Uploading and asking Alloy | Manual, by a person, outside this tool |
